@@ -44,7 +44,7 @@ per feature:
 then one integrator, then the fresh reviewer, then /ship
 ```
 
-with pstack installed this is pstack's `orchestrate` playbook, worker plus verifier, with the verifier on a different model family from the worker where one is available, else a fresh agent on the same model. for one or two features it is the build lane with `/review` as the lead.
+pstack has no playbook for this shape since it retired `orchestrate` in 1.22.0: run it as above, worker plus verifier, with the verifier on a different model family from the worker where one is available, else a fresh agent on the same model. for one or two features it is the build lane with `/review` as the lead.
 
 ## shape 3: fire-fighting
 
