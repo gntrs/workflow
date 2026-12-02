@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<title>Claude Wrapped</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Archivo:wdth,wght@62..125,500..900&family=Unbounded:wght@500..900&family=Figtree:wght@500..900&display=block">
+<style>
+/* Allo by Josh Puckett, SIL OFL 1.1, served from jsdelivr, pinned */
+@font-face { font-family: 'Allo'; src: url('https://cdn.jsdelivr.net/npm/allo-font@1.2.3/fonts/webfonts/AlloVariableFriendly.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: block }
+:root { --ease: cubic-bezier(.22,1,.36,1) }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { height: 100%; background: #000; color: #fff; overflow: hidden; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent }
+body { display: grid; place-items: center; height: 100svh }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
+.stage { position: relative; width: min(100vw, 100svh * 9 / 16); height: min(100svh, 100vw * 16 / 9); container-type: size; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+@media (min-width: 640px) { .stage { height: min(100svh - 32px, (100vw - 32px) * 16 / 9); width: min(100vw - 32px, (100svh - 32px) * 9 / 16) } .stage canvas { border-radius: 18px } }
+canvas#cv { width: 100%; height: 100%; display: block; background: #000 }
+.ui { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 6cqw max(18px, env(safe-area-inset-bottom)); pointer-events: none }
+.ui > * { pointer-events: auto }
+.row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+.pill { min-height: 44px; padding: 0 22px; border-radius: 99px; background: #fff; color: #000; font-weight: 700; font-size: 15px; transition: transform .2s var(--ease), opacity .3s }
+.pill.ghost { background: rgba(255,255,255,.14); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) }
+.pill:active { transform: scale(.96) }
+.play { position: absolute; left: 50%; top: 80%; translate: -50% -50%; min-height: 64px; padding: 0 34px; font-size: 18px }
+.mute { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; opacity: .7 }
+.mute svg { width: 22px; height: 22px }
+.hide { opacity: 0 !important; pointer-events: none !important }
+.toast { position: absolute; top: 18px; left: 50%; translate: -50% 0; padding: 10px 16px; border-radius: 99px; background: #fff; color: #000; font-weight: 700; font-size: 14px; white-space: nowrap; transition: opacity .3s; pointer-events: none }
+.pick { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; display: flex; padding: 4px; border-radius: 99px; background: rgba(0,0,0,.6); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) }
+.pick button { min-height: 44px; padding: 0 14px; border-radius: 99px; font-size: 14px; font-weight: 700 }
+.pick button.on { background: #fff; color: #000 }
+@media (max-width: 360px) { .pick button { padding: 0 9px; font-size: 13px } }
+</style>
+</head>
+<body>
+<main class="stage" id="stage">
+  <canvas id="cv" width="1080" height="1920"></canvas>
+  <div class="ui" id="ui">
+    <button class="pill play" id="play">Play</button>
+    <div class="row hide" id="end">
+      <button class="pill" id="saveVideo">Save video</button>
+      <button class="pill ghost" id="saveImage">Save image</button>
+    </div>
+    <div class="row hide" id="end2">
+      <button class="pill ghost" id="copy">Copy for the group chat</button>
+      <button class="pill ghost" id="replay">Replay</button>
+    </div>
+  </div>
+  <button class="mute" id="mute" aria-label="Mute"></button>
+  <div class="toast hide" id="toast"></div>
+</main>
+
+<script src="audio.js"></script>
+<script>
+const DATA = /*__WRAPPED_DATA__*/null
+const S = DATA || window.SAMPLE
+const ASSETS = /*__ASSETS__*/{}
+const IMG = Object.fromEntries(Object.entries(ASSETS).map(([k, src]) => { const im = new Image(); im.src = src; return [k, im] }))
+const img = k => IMG[k] && IMG[k].complete && IMG[k].naturalWidth ? IMG[k] : null
+const $ = id => document.getElementById(id)
+const W = 1080, H = 1920, M = 96
+const cv = $('cv'), g = cv.getContext('2d')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ---------- type ----------
+const FACES = {
+  allo: { css: 'Allo', label: 'Allo', stretch: 'normal' },
+  bricolage: { css: '"Bricolage Grotesque"', label: 'Bricolage', stretch: 'normal' },
+  archivo: { css: 'Archivo', label: 'Archivo', stretch: 'expanded' },
+  unbounded: { css: 'Unbounded', label: 'Unbounded', stretch: 'normal' },
+  figtree: { css: 'Figtree', label: 'Figtree', stretch: 'normal' },
+}
+let face = (location.hash.match(/font=(\w+)/) || [])[1] || 'allo'
+if (!FACES[face]) face = 'allo'
+const font = (w, px) => `${w} ${px}px ${FACES[face].css}, -apple-system, system-ui, "Segoe UI", sans-serif`
+function setFont(w, px) { g.font = font(w, px); g.fontStretch = FACES[face].stretch; g.letterSpacing = px > 90 ? `${-px * .035}px` : px > 50 ? `${-px * .015}px` : '0px' }
+
+// ---------- helpers ----------
+const fmt = n => Math.round(n).toLocaleString('en-US')
+const short = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n)
+const pct = x => Math.round(x * 100) + '%'
+const hour12 = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const ease = k => 1 - Math.pow(1 - clamp(k), 3)
+const spring = k => { k = clamp(k); return 1 - Math.exp(-7 * k) * Math.cos(11 * k) }
+const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`
+
+function wrap(text, maxW) {
+  const words = String(text).split(/\s+/), lines = []
+  let line = ''
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w
+    if (g.measureText(t).width > maxW && line) { lines.push(line); line = w } else line = t
+  }
+  if (line) lines.push(line)
+  return lines
+}
+// the biggest size at which the text fits in maxLines lines
+function fitSize(text, weight, start, maxW, maxLines) {
+  let px = start
+  for (; px > 40; px -= 6) { setFont(weight, px); const L = wrap(text, maxW); if (L.length <= maxLines && L.every(l => g.measureText(l).width <= maxW)) break }
+  return px
+}
+
+// ---------- palettes, from this year's look, kept calm ----------
+const PAL = {
+  lav:   ['#b9a9ff', [[.05,.03,.14],[.36,.27,.80],[.50,.85,.78],[.74,.90,.40],[.95,.78,.42]]],
+  lime:  ['#cdf564', [[.02,.07,.04],[.26,.48,.18],[.72,.90,.40],[.50,.85,.78],[.66,.60,.95]]],
+  coral: ['#ff9472', [[.10,.03,.04],[.70,.24,.28],[.95,.52,.40],[.95,.78,.42],[.66,.60,.95]]],
+  mint:  ['#8ff0d8', [[.02,.07,.09],[.18,.40,.62],[.50,.85,.78],[.74,.90,.40],[.95,.52,.40]]],
+  sun:   ['#ffd27a', [[.08,.04,.01],[.62,.32,.12],[.90,.60,.28],[.80,.72,.34],[.50,.85,.78]]],
+}
+
+// ---------- the script: Claude talking to you ----------
+const name = S.name ? S.name.split(' ')[0] : ''
+// chats started in the home folder are not a project. a real project leads only when it really carried the year.
+const home = S.topProjects.find(p => p.name === '~ home')
+const realProjects = S.topProjects.filter(p => p.name !== '~ home')
+const projects = realProjects.length ? realProjects : S.topProjects
+const homeLeads = home && (!realProjects.length || realProjects[0].share < .2)
+const m = S.mouth, topP = projects[0], tool = S.topTools[0], model = S.topModels[0]
+const BPM = 128, BAR = 240 / BPM, BEAT = BAR / 4
+const SC = []
+const scene = (bars, mode, pal, parts, opt = {}) => SC.push({ bars, mode, pal, parts, reveal: opt.reveal ?? BAR, strength: opt.strength ?? .7, draw: opt.draw })
+
+// the hook, for a feed: the title first, no greeting
+scene(3, 'intro', 'coral', { say: `${S.year}`, big: 'Claude Wrapped', note: "Let's see what you built." }, { reveal: BEAT, strength: .5 })
+
+// the story is what got built, never a roast of how. the first commit is provable, a log start date is not
+const firstCommit = S.github?.firstClaudeCommit
+if (firstCommit) scene(3, 'build', 'mint', { say: 'Our first commit together', big: firstCommit.label, note: firstCommit.via === 'cursor' ? `${firstCommit.repo}, back in Cursor. Then we never stopped.` : `${firstCommit.repo}. Then we never stopped.` }, { strength: .4 })
+
+const workday = S.minutes / 480
+// a machine that sent no minutes would make the time too low, so then the scene counts sessions
+if (S.minutesPartial) scene(3, 'drop', 'lime', { say: 'We opened', big: S.sessions, unit: 'sessions', note: S.longestSessionMinutes >= 600 ? `The longest one alone ran ${Math.round(S.longestSessionMinutes / 60)} hours.` : 'And you came back every time.' }, { strength: 1 })
+else scene(3, 'drop', 'lime', { say: 'We spent', big: S.minutes, unit: 'minutes', note: S.minutes < 480 ? 'together. A casual thing.' : workday < 1.5 ? "together. That's a full workday." : S.minutes < 2880 ? `together. That's ${fmt(workday)} workdays.` : `together. ${(S.minutes / 1440).toFixed(1)} days straight. Go outside.` }, { strength: 1 })
+
+// a round number reads bigger than an exact one, but only rounded down: 10,412 is 10K+, 9,991 stays 9,991
+const promptsShown = S.prompts >= 10000 ? `${Math.floor(S.prompts / 1000)}K+` : S.prompts
+scene(3, 'drop', 'coral', { say: 'You sent me', big: promptsShown, unit: 'prompts', note: `${plural(S.busiestDay.prompts, 'prompt')} on ${S.busiestDay.label} alone. Another gear.` })
+
+// active days can count a day used on two machines twice, so the total is rounded down to a safe "over"
+const overDays = Math.floor(S.activeDays * .9 / 50) * 50
+if (S.streak >= 7) scene(3, 'drop', 'lime', { say: 'Your best streak', big: S.streak, unit: 'days in a row', note: overDays >= 50 ? `Over ${overDays} days with me this year.` : `${plural(S.activeDays, 'day')} with me this year.` }, { strength: 1 })
+
+// the real work, never the home folder. an org you build for leads when it carried the most commits
+const gh = S.github
+const org = gh?.orgs?.[0]
+const orgRepos = new Set((org?.repos || []).map(r => r.name))
+const ownProjects = realProjects.filter(p => !orgRepos.has(p.name))
+if (org && org.commits >= 100) {
+  const orgName = org.name.replace(/^the(?=[a-z])/i, '')
+  // the org's own logo when there is one, never a made up initial. "most" only when its commits are at least half of all yours
+  const most = org.commits * 2 >= (gh.commits || 0) + (gh.privateCount || 0)
+  scene(3, 'drop', 'sun', { say: most ? 'Most of your year went into' : 'You put real work into', logo: ASSETS['org-logo'] ? 'org-logo' : null, big: orgName, note: `${fmt(org.commits)} commits across ${plural(org.repos.length, 'repo')}.` }, { strength: .8 })
+} else if (realProjects[0]) scene(3, 'drop', 'sun', { say: 'Your main build', card: realProjects[0], note: realProjects.length > 1 ? `then ${realProjects.slice(1, 4).map(p => p.name).join(', ')}` : 'Nothing else came close.' }, { strength: .8 })
+
+if (gh?.reposCreated) scene(3, 'drop', 'mint', { say: 'You started', big: gh.reposCreated, unit: gh.reposCreated === 1 ? 'new repo' : 'new repos', note: `${fmt(gh.total)} contributions on GitHub. Shipped, not talked about.`, marquee: 'SHIPPED' }, { strength: 1 })
+
+const cookRuns = (S.topSkills.find(k => k.name === 'cook') || {}).count || 0
+// memes and the chef belong to the /cook story only
+const meme = k => (cookRuns && ASSETS[k] ? k : null)
+if (tool) scene(3, 'drop', 'coral', { say: 'What you made me do most', big: tool.name, note: `${plural(tool.count, 'time')}. No breaks.`, meme: meme('meme-tool') })
+
+// the quirky part: how you type when you're moving fast
+const typos = Object.entries(m.typos || {}).sort((a, b) => b[1] - a[1])
+if (typos[0]?.[1] >= 5) scene(3, 'break', 'mint', { say: 'Your signature typo', big: `“${typos[0][0]}”`, note: `${plural(typos[0][1], 'time')}. ${typos[1] ? `Plus “${typos[1][0]}” ${plural(typos[1][1], 'time')}.` : ''}`.replace(/\s+/g, ' ') }, { strength: .7 })
+if (m.swears >= 20) scene(3, 'drop', 'coral', { say: 'You also swore', big: m.swears, unit: 'times', note: 'Every one of them earned.' }, { strength: 1 })
+
+// the workflow chapter, for people who cook
+if (cookRuns) {
+  scene(4, 'break', 'sun', { say: 'Everyone builds fast now.', big: 'Getting it right is the hard part.', note: 'So you taught me how.' }, { strength: .5 })
+  scene(3, 'drop', 'coral', { say: 'You wrote me a recipe.', big: '/cook', meme: meme('meme-cook'), marquee: '/COOK' }, { strength: 1 })
+  scene(5, 'drop', 'mint', { say: 'Every job, the same way', stepBeats: 2, poses: ['think', 'taste', 'cook', 'taste', 'thumbs', 'tray'], steps: ['Size it', 'Plan it, check it cold', 'Build in parallel', 'Review my own work', 'You test it', 'Ships on your yes'], note: 'I do the work. You keep the calls.' }, { reveal: 3 * BEAT, strength: .6 })
+  if (S.agentsSpawned) scene(3, 'drop', 'lime', { say: 'Less circling. More agents.', big: S.agentsSpawned, note: 'All working in parallel while you ran the show.', meme: meme('meme-agents') }, { strength: 1 })
+}
+// lines shipped, as novels: a novel is about 300 pages of 30 lines
+const lines = S.github?.linesAdded || 0
+// the raw line count reads like a brag about lockfiles, so only the novels show
+if (lines >= 90000) scene(3, 'drop', 'lime', { say: 'You shipped about', big: Math.floor(lines / 9000), unit: 'novels', note: 'Worth of code, all of it this year.', marquee: 'CODE' }, { strength: 1 })
+
+scene(4, 'outro', 'lav', { summary: true }, { reveal: BEAT, strength: 1 })
+
+let at = 0
+for (const s of SC) { s.at = at; s.dur = s.bars * BAR; at += s.dur }
+const TOTAL = at
+const POSTER = SC[0].at + SC[0].dur - .7
+
+// ---------- the clock and the sound ----------
+function silentEngine() {
+  let t0 = 0, pausedAt = 0, running = false
+  const now = () => running ? (performance.now() - t0) / 1000 : pausedAt
+  return { start(f = 0) { t0 = performance.now() - f * 1000; running = true }, pause() { pausedAt = now(); running = false }, resume() { t0 = performance.now() - pausedAt * 1000; running = true }, stop() { pausedAt = 0; running = false }, now, setMuted() {}, stream: () => null, level: () => 0, tick() {}, get ended() { return now() >= TOTAL } }
+}
+const audio = window.WrappedAudio ? window.WrappedAudio.create({
+  bpm: BPM, total: TOTAL, hours: S.hours, months: S.months,
+  sections: SC.map(s => ({ at: s.at, mode: s.mode, reveal: s.at + s.reveal, strength: s.strength })),
+}) : silentEngine()
+
+// ---------- background: the topo heat map, soft ----------
+const BG = (() => {
+  const c = document.createElement('canvas'); c.width = 270; c.height = 480
+  const gl = c.getContext('webgl', { antialias: false, preserveDrawingBuffer: true })
+  if (!gl) return { draw() { g.fillStyle = '#050505'; g.fillRect(0, 0, W, H) } }
+  const fs = `precision highp float;uniform vec2 r;uniform float t,a;uniform vec3 c[5];
+  float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+  float fb(vec2 p){float v=0.,s=.5;for(int i=0;i<4;i++){v+=s*n(p);p=p*2.03+7.1;s*=.5;}return v;}
+  vec3 ramp(float x){x=clamp(x,0.,1.)*4.;if(x<1.)return mix(c[0],c[1],x);if(x<2.)return mix(c[1],c[2],x-1.);if(x<3.)return mix(c[2],c[3],x-2.);return mix(c[3],c[4],x-3.);}
+  void main(){vec2 uv=gl_FragCoord.xy/r;vec2 p=(gl_FragCoord.xy-.5*r)/r.y*1.3;
+    float tt=t*.035;vec2 q=vec2(fb(p+tt),fb(p+vec2(5.2,1.3)-tt));
+    float v=fb(p+1.6*q+vec2(1.7,9.2)+tt*.5)+a*.06;
+    float band=abs(fract(v*8.)-.5);float line=smoothstep(.05,.0,band);
+    float glow=smoothstep(.44,.78,v);
+    vec3 col=ramp(smoothstep(.4,.88,v))*glow*.72;
+    col+=line*ramp(clamp(v+.15,0.,1.))*(.08+.26*glow);
+    float e=length((uv-.5)*vec2(1.2,1.65));
+    col*=mix(.28,1.,smoothstep(.15,.6,e));
+    gl_FragColor=vec4(col,1);}`
+  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x }
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}')); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr)
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+  const U = k => gl.getUniformLocation(pr, k)
+  gl.viewport(0, 0, c.width, c.height)
+  // film grain, made once
+  const grain = document.createElement('canvas'); grain.width = 360; grain.height = 640
+  const gx = grain.getContext('2d'), id = gx.createImageData(360, 640)
+  for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255 }
+  gx.putImageData(id, 0, 0)
+  return {
+    draw(t, pal, level) {
+      gl.uniform2f(U('r'), c.width, c.height); gl.uniform1f(U('t'), t); gl.uniform1f(U('a'), level); gl.uniform3fv(U('c'), pal.flat())
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
+      g.drawImage(c, 0, 0, W, H)
+      g.globalAlpha = .045; g.globalCompositeOperation = 'overlay'
+      g.drawImage(grain, (t * 977 % 1) * -40, (t * 613 % 1) * -40, W + 40, H + 40)
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'
+    },
+  }
+})()
+
+// ---------- drawing one frame of the video at time t ----------
+let lastTyped = -1, live = false
+
+function sceneAt(t) { let i = SC.length - 1; while (i > 0 && SC[i].at > t) i--; return i }
+
+function palAt(i, lt) {
+  const cur = PAL[SC[i].pal][1], prev = PAL[SC[Math.max(i - 1, 0)].pal][1], k = ease(lt / 1.2)
+  return cur.map((c, a) => c.map((v, b) => prev[a][b] + (v - prev[a][b]) * k))
+}
+
+function text(str, x, y, color, alpha = 1, align = 'center') { g.globalAlpha = alpha; g.fillStyle = color; g.textAlign = align; g.fillText(str, x, y); g.globalAlpha = 1 }
+
+// ---------- kinetic type, the spotify way: everything rises out of a mask ----------
+const back = k => { k = clamp(k); const c = .9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2) }
+const expo = k => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(k)))
+// one line (or one word) slides up from below its own baseline, clipped, with a small overshoot
+function rise(str, x, y, px, k, color, align = 'center') {
+  if (k <= 0) return
+  if (reduced) { text(str, x, y, color, 1, align); return }
+  const top = y - px * 1.02, hgt = px * 1.34
+  g.save(); g.beginPath(); g.rect(0, top, W, hgt); g.clip()
+  text(str, x, y + (1 - back(k)) * hgt, color, 1, align)
+  g.restore()
+}
+// a band of the word, repeated, sliding sideways behind the scene
+function marquee(word, lt, accent) {
+  if (reduced) return
+  setFont(800, 230)
+  const unit = g.measureText(word + '  ').width || 1
+  const a = .1 * ease(lt / .8)
+  for (let r = 0; r < 9; r++) {
+    const dir = r % 2 ? 1 : -1, off = ((lt * 140 * dir) % unit + unit) % unit
+    for (let x = -unit + off - (r * 97) % unit; x < W + unit; x += unit) text(word, x, 220 + r * 230, accent, a, 'left')
+  }
+}
+
+function frame(t) {
+  t = clamp(t, 0, TOTAL - .001)
+  const i = sceneAt(t), s = SC[i], lt = t - s.at
+  BG.draw(reduced ? 3 : t, palAt(i, lt), reduced ? 0 : audio.level())
+  // leaving: a short ease in, so it slips away instead of snapping back
+  const k = clamp((lt - (s.dur - .5)) / .5), away = k * k * k
+  const out = s.parts.summary ? 1 : 1 - away
+  g.save(); g.globalAlpha = out; if (!reduced) g.translate(0, -away * 50)
+  if (s.parts.summary) drawSummary(lt)
+  else drawScene(s, lt, i)
+  g.restore()
+}
+
+function drawScene(s, lt, idx) {
+  const p = s.parts, accent = PAL[s.pal][0], maxW = W - M * 2
+  // measure the stack first so it sits centred
+  const blocks = []
+  if (p.say) { setFont(700, 60); blocks.push({ kind: 'say', lines: wrap(p.say, maxW), px: 60, lh: 74 }) }
+  if (p.quote) { const px = fitSize(`“${p.quote}”`, 700, 76, maxW, 6); setFont(700, px); blocks.push({ kind: 'quote', lines: wrap(`“${p.quote}”`, maxW), px, lh: px * 1.14 }) }
+  if (p.card) blocks.push({ kind: 'card', h: 820 })
+  if (p.poses && img('cook')) blocks.push({ kind: 'pose', h: 300 })
+  if (p.steps) blocks.push({ kind: 'steps', h: p.steps.length * 96 })
+  if (p.meme && img(p.meme)) { const im = img(p.meme), w = Math.min(560, 560 * im.naturalWidth / im.naturalHeight); blocks.push({ kind: 'meme', h: w * im.naturalHeight / im.naturalWidth + 36, w }) }
+  if (p.art) blocks.push({ kind: 'art', h: 300 })
+  if (p.logo && img(p.logo)) blocks.push({ kind: 'logo', h: 340 })
+  if (p.big != null) {
+    const str = typeof p.big === 'number' ? fmt(p.big) : String(p.big)
+    // numbers go as big as the width allows, spotify size
+    const px = fitSize(str, 800, typeof p.big === 'number' ? 360 : 200, maxW, typeof p.big === 'number' ? 1 : 3)
+    setFont(800, px); blocks.push({ kind: 'big', lines: wrap(str, maxW), px, lh: px * .98, str })
+    if (p.unit) { setFont(800, 84); blocks.push({ kind: 'unit', lines: [p.unit], px: 84, lh: 92 }) }
+  }
+  if (p.note) { setFont(500, 46); blocks.push({ kind: 'note', lines: wrap(p.note, maxW - 40), px: 46, lh: 60 }) }
+  const gap = 44
+  const hOf = b => b.h || b.lines.length * b.lh
+  let y = H / 2 - (blocks.reduce((a, b) => a + hOf(b), 0) + gap * (blocks.length - 1)) / 2
+
+  const R = s.reveal
+  if (p.marquee) marquee(p.marquee, lt, accent)
+  for (const b of blocks) {
+    const h = hOf(b)
+    if (b.kind === 'say') {
+      // the kicker, word by word, each one popping up out of its line
+      setFont(700, b.px)
+      let wi = 0
+      b.lines.forEach((ln, j) => {
+        const ly = y + b.lh * (j + .78), x0 = W / 2 - g.measureText(ln).width / 2, words = ln.split(' ')
+        words.forEach((word, n) => {
+          const k = (lt - .25 - wi * .075) / .5
+          if (live && k > 0 && wi >= lastTyped) { audio.tick(); lastTyped = wi + 1 }
+          rise(word, x0 + g.measureText(words.slice(0, n).join(' ') + (n ? ' ' : '')).width, ly, b.px, k, '#fff', 'left')
+          wi++
+        })
+      })
+      if (lt < .25) lastTyped = 0
+    } else if (b.kind === 'quote') {
+      setFont(700, b.px)
+      b.lines.forEach((ln, j) => rise(ln, W / 2, y + b.lh * (j + .8), b.px, (lt - R + .4 - j * .12) / .6, accent))
+    } else if (b.kind === 'big') {
+      // a punch on the beat, then each line (or each digit) slams up out of the mask, left to right
+      const punch = reduced ? 1 : 1 + .025 * Math.max(0, 1 - expo((lt - R) / .8))
+      g.save(); g.translate(W / 2, y + h / 2); g.scale(punch, punch); g.translate(-W / 2, -(y + h / 2))
+      setFont(800, b.px)
+      if (typeof s.parts.big === 'number') {
+        const ly = y + b.lh * .8, chars = [...b.str], x0 = W / 2 - g.measureText(b.str).width / 2
+        // measure the prefix, so the tight tracking of the whole number holds
+        chars.forEach((c, j) => rise(c, x0 + g.measureText(chars.slice(0, j).join('')).width, ly, b.px, (lt - R - j * .055) / .55, accent, 'left'))
+      } else b.lines.forEach((ln, j) => rise(ln, W / 2, y + b.lh * (j + .8), b.px, (lt - R - j * .11) / .6, accent))
+      g.restore()
+    } else if (b.kind === 'unit') {
+      // a color block wipes in, the word sits on it in ink
+      const k = expo((lt - R - .3) / .5)
+      setFont(800, b.px)
+      const tw = g.measureText(b.lines[0]).width, bw = tw + 56, bx = W / 2 - bw / 2, by = y - 4, bh = b.lh + 10
+      if (k > 0) {
+        g.fillStyle = accent; g.fillRect(bx, by, bw * k, bh)
+        g.save(); g.beginPath(); g.rect(bx, by, bw * k, bh); g.clip()
+        text(b.lines[0], W / 2, y + b.lh * .8, '#0a0a0a'); g.restore()
+      }
+    } else if (b.kind === 'note') {
+      setFont(500, b.px)
+      b.lines.forEach((ln, j) => rise(ln, W / 2, y + b.lh * (j + .8), b.px, (lt - R - .75 - j * .09) / .55, 'rgba(255,255,255,.78)'))
+    } else if (b.kind === 'pose') {
+      // the chef changes pose on every step
+      const j = clamp(Math.floor((lt - R) / (BEAT * (s.parts.stepBeats || 1))), 0, s.parts.poses.length - 1)
+      const im = img(s.parts.poses[lt < R ? 0 : j]) || img('cook')
+      const bob = reduced ? 0 : Math.abs(Math.sin(lt * Math.PI * BPM / 60)) * -16
+      const ph = 300, pw = ph * im.naturalWidth / im.naturalHeight, a = ease((lt - .2) / .5)
+      g.globalAlpha = a; g.imageSmoothingQuality = 'high'; g.drawImage(im, W / 2 - pw / 2, y + bob, pw, ph); g.globalAlpha = 1
+    } else if (b.kind === 'meme') {
+      // slapped on like a photo, on the beat after the reveal
+      const im = img(s.parts.meme), k = (lt - R - BEAT) / .5, sc = 1.25 - .25 * spring(k), a = ease(k * 3)
+      if (a > 0) {
+        const rot = (idx % 2 ? 1 : -1) * .06, cx = W / 2, cy = y + h / 2
+        g.save(); g.globalAlpha *= a; g.translate(cx, cy); g.rotate(rot); g.scale(sc, sc)
+        g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 50; g.shadowOffsetY = 20
+        rr(-b.w / 2 - 18, -h / 2, b.w + 36, h, 14); g.fillStyle = '#f4f1ea'; g.fill(); g.shadowColor = 'transparent'
+        g.drawImage(im, -b.w / 2, -h / 2 + 18, b.w, h - 36)
+        g.restore()
+      }
+    } else if (b.kind === 'steps') {
+      // one step per beat, the newest bright, the rest settle back
+      const beat = BEAT * (s.parts.stepBeats || 1), steps = s.parts.steps
+      const shownN = clamp(Math.floor((lt - R) / beat) + 1, 0, steps.length)
+      steps.forEach((st, j) => {
+        const current = j === shownN - 1 && shownN < steps.length + 1
+        setFont(800, 72)
+        rise(st, W / 2, y + 96 * (j + .78), 72, (lt - R - j * beat) / .4, current ? accent : 'rgba(255,255,255,.55)')
+      })
+    } else if (b.kind === 'logo') {
+      // the logo pops in on the reveal, a beat before its name
+      const im = img(s.parts.logo), k = (lt - R + .35) / .55, sc = reduced ? 1 : back(k)
+      if (k > 0) {
+        const sz = h, cx = W / 2, cy = y + h / 2
+        g.save(); g.globalAlpha *= ease(k * 3); g.translate(cx, cy); g.scale(sc, sc)
+        g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 60; g.shadowOffsetY = 24
+        rr(-sz / 2, -sz / 2, sz, sz, sz * .2); g.fillStyle = '#111'; g.fill(); g.shadowColor = 'transparent'
+        g.clip(); g.imageSmoothingQuality = 'high'; g.drawImage(im, -sz / 2, -sz / 2, sz, sz)
+        g.restore()
+      }
+    } else if (b.kind === 'card') drawCard(s.parts.card, y, h, lt - R, accent)
+    else if (b.kind === 'art') drawArt(s.parts.art, y, h, lt - R + .6, lt)
+    y += h + (b.kind === 'big' && blocks[blocks.indexOf(b) + 1]?.kind === 'unit' ? 4 : gap)
+  }
+}
+
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r) }
+
+function drawCard(p, y, h, k, accent) {
+  const w = 600, x = (W - w) / 2
+  const flip = spring(k / 1.1), a = ease(k * 3)
+  g.save(); g.globalAlpha *= a
+  g.translate(W / 2, y + h / 2); g.scale(Math.max(.02, flip), 1); g.rotate((1 - ease(k)) * -.08); g.translate(-W / 2, -(y + h / 2))
+  g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 80; g.shadowOffsetY = 30
+  const grd = g.createLinearGradient(x, y, x + w, y + h)
+  grd.addColorStop(0, '#e9e4ff'); grd.addColorStop(.35, '#c9f3e6'); grd.addColorStop(.6, '#f6f0c4'); grd.addColorStop(.85, '#ffd2c4'); grd.addColorStop(1, '#e3dcff')
+  rr(x, y, w, h, 40); g.fillStyle = grd; g.fill()
+  g.shadowColor = 'transparent'
+  // the sheen that slides across
+  g.save(); rr(x, y, w, h, 40); g.clip()
+  const sx = x - w + ((k * .45) % 1.6) * w * 2
+  const sh = g.createLinearGradient(sx, y, sx + w * .6, y + h * .3)
+  sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.5, 'rgba(255,255,255,.55)'); sh.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = sh; g.fillRect(x, y, w, h)
+  // art window
+  rr(x + 36, y + 36, w - 72, h * .56, 26); g.fillStyle = '#0c0c0c'; g.fill()
+  const initials = p.name.replace(/^~ /, '').replace(/[^a-z0-9]/gi, ' ').trim().split(/\s+/).map(s => s[0]).join('').slice(0, 2).toUpperCase() || p.name.slice(0, 2).toUpperCase()
+  setFont(800, 260); text(initials, W / 2, y + 36 + h * .28 + 95, accent)
+  const nm = p.name
+  const px = fitSize(nm, 800, 96, w - 72, 2); setFont(800, px)
+  wrap(nm, w - 72).forEach((ln, j) => text(ln, x + 36, y + h * .56 + 36 + 40 + px * (j + .85), '#0a0a0a', 1, 'left'))
+  setFont(600, 40); text(p.sub || `${plural(p.prompts, 'prompt')} · ${pct(p.share)} of us`, x + 36, y + h - 44, 'rgba(0,0,0,.62)', 1, 'left')
+  g.restore(); g.restore()
+}
+
+function drawArt(key, y, h, k, lt) {
+  const cx = W / 2, cy = y + h / 2, a = ease(k * 2)
+  const dot = (x, yy, r, col) => { g.beginPath(); g.arc(x, yy, r, 0, Math.PI * 2); g.fillStyle = col; g.fill() }
+  const you = '#ff9472', me = '#b9a9ff'
+  g.save(); g.globalAlpha *= a
+  const t = reduced ? 0 : lt
+  if (key === 'married') { const b = 1 + .08 * Math.max(0, Math.sin(t * 6.3)); dot(cx - 64, cy, 70 * b, you); dot(cx + 64, cy, 70 * b, me) }
+  else if (key === 'complicated') { dot(cx, cy - 70, 54, you); dot(cx - 150 + Math.sin(t * 2) * 20, cy + 70, 48, me); dot(cx + 150 - Math.sin(t * 2) * 20, cy + 70, 48, me) }
+  else if (key === 'serial') { dot(cx, cy, 58, you); for (let j = 0; j < 7; j++) { const an = j / 7 * Math.PI * 2 + t * .8; dot(cx + Math.cos(an) * 150, cy + Math.sin(an) * 110, 22, me) } }
+  else if (key === 'night') { dot(cx - 70, cy + 30, 58, you); dot(cx + 70, cy + 30, 58, me); dot(cx + 170, cy - 100, 46, '#ffd27a'); dot(cx + 192, cy - 116, 40, '#0b0b16') }
+  else if (key === 'lifer') { const b = Math.sin(t * 2.2) * 6; dot(cx - 40 - b, cy, 74, you); dot(cx + 40 + b, cy, 74, me); setFont(800, 64); text('∞', cx, cy + 22, '#0a0a0a', a) }
+  else if (key === 'yapper') {
+    dot(cx - 180, cy + 40, 58, you)
+    for (let j = 0; j < 3; j++) { const bk = ease((k - j * .35) * 2); g.globalAlpha = a * bk * (1 - j * .2); rr(cx - 90, cy - 110 + j * 80 - (1 - bk) * 20, 300 - j * 50, 58, 29); g.fillStyle = '#fff'; g.fill() }
+  } else { const d = Math.sin(t * 1.6) * 40; dot(cx - 90 - d, cy, 58, you); dot(cx + 90 + d, cy, 58, me) }
+  g.restore()
+}
+
+function drawSummary(lt) {
+  const a = j => ease((lt - .3 - j * .18) / .7), x = M, col2 = W / 2 + 20
+  setFont(800, 150); g.letterSpacing = '-6px'
+  text(`${S.year}`, x, 330, '#fff', a(0), 'left'); text('Wrapped', x, 470, PAL.lav[0], a(0), 'left')
+  const list = (title, items, xx, j) => {
+    setFont(600, 40); text(title, xx, 720, 'rgba(255,255,255,.6)', a(j), 'left')
+    items.slice(0, 5).forEach((it, n) => {
+      setFont(700, 52); let s = String(it); while (g.measureText(s).width > W / 2 - M - 40 && s.length > 3) s = s.slice(0, -2) + '…'
+      text(s, xx, 800 + n * 72, '#fff', a(j + n * .3), 'left')
+    })
+  }
+  // --top pins the names to show, the rest of the five stay a secret
+  const shown = S.pinned?.length ? S.pinned : [...(org && org.commits >= 100 ? [org.name.replace(/^the(?=[a-z])/i, '')] : []), ...ownProjects.map(p => p.name)]
+  list('Top projects', S.pinned?.length ? [...shown, ...Array(Math.max(0, 5 - shown.length)).fill('★★★★★')] : shown, x, 2)
+  list('Top tools', S.topTools.map(t => t.name), col2, 2.5)
+  const stat = (title, val, xx, j) => { setFont(600, 40); text(title, xx, 1290, 'rgba(255,255,255,.6)', a(j), 'left'); setFont(800, 130); text(val, xx, 1420, PAL.lime[0], a(j), 'left') }
+  if (S.minutesPartial) stat('Sessions', fmt(S.sessions), x, 4); else stat('Minutes', fmt(S.minutes), x, 4)
+  stat('Prompts', typeof promptsShown === 'string' ? promptsShown : fmt(S.prompts), col2, 4.3)
+  // the mark: an asterisk spark and the name
+  const ma = a(5.5)
+  g.save(); g.globalAlpha = ma; g.strokeStyle = '#ff9472'; g.lineWidth = 9; g.lineCap = 'round'
+  const sx = x + 30, sy = 1740
+  for (let j = 0; j < 4; j++) { const an = j * Math.PI / 4; g.beginPath(); g.moveTo(sx - Math.cos(an) * 28, sy - Math.sin(an) * 28); g.lineTo(sx + Math.cos(an) * 28, sy + Math.sin(an) * 28); g.stroke() }
+  g.restore()
+  setFont(700, 46); text('Claude Wrapped', x + 80, 1756, '#fff', ma, 'left')
+  setFont(500, 40); text('made with /cook', W - M, 1756, 'rgba(255,255,255,.6)', ma, 'right')
+  const chef = cookRuns && img('wave')
+  if (chef) { setFont(500, 40); const tw = g.measureText('made with /cook').width, ch = 150, cw = ch * chef.naturalWidth / chef.naturalHeight; g.globalAlpha = ma; g.drawImage(chef, W - M - tw / 2 - cw / 2, 1756 - 60 - ch, cw, ch); g.globalAlpha = 1 }
+}
+
+// ---------- the player ----------
+let playing = false, recording = null
+const ui = { play: $('play'), end: $('end'), end2: $('end2'), toast: $('toast') }
+
+function loop() {
+  const t = audio.now()
+  if (playing || recording) {
+    live = true; frame(t); live = false
+    if (t >= TOTAL) finish()
+  }
+  // while the end rings out, keep feeding frames so the recorder has a picture
+  else if (finishing) frame(TOTAL - .01)
+  requestAnimationFrame(loop)
+}
+
+function start() {
+  ui.play.classList.add('hide'); ui.end.classList.add('hide'); ui.end2.classList.add('hide')
+  lastTyped = -1; playing = true
+  audio.start(0)
+}
+let finishing = false
+function finish() {
+  if (finishing) return
+  playing = false
+  frame(TOTAL - .01)
+  if (recording) {
+    // let the last chord ring out on the closing card before the file is cut
+    finishing = true
+    setTimeout(() => {
+      audio.pause()
+      const r = recording; recording = null; finishing = false
+      if (r && r.state !== 'inactive') r.stop()
+      ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+    }, 2500)
+    return
+  }
+  audio.pause()
+  ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+}
+
+// a hidden tab throttles timers and freezes the canvas, so a recording made that way is broken. stop it and say why.
+function abortRecording(why) {
+  const r = recording
+  recording = null; finishing = false; playing = false
+  if (r) { r.onstop = null; if (r.state !== 'inactive') r.stop() }
+  audio.pause()
+  ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+  toast(why, 4000)
+}
+
+ui.play.addEventListener('click', start)
+$('replay').addEventListener('click', start)
+cv.addEventListener('click', () => {
+  if (recording) return
+  if (playing) { playing = false; audio.pause(); toast('Paused. Tap to keep going.') }
+  else if (audio.now() > 0 && audio.now() < TOTAL) { playing = true; audio.resume() }
+})
+addEventListener('keydown', e => { if (e.key === ' ') { e.preventDefault(); cv.click() } })
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return
+  if (recording) abortRecording('Recording stopped: the tab went to the background. Keep it in front and try again.')
+  else if (playing) { playing = false; audio.pause() }
+})
+
+const ICON = {
+  on: '<svg viewBox="0 0 512 512"><path d="M126 192H56a8 8 0 0 0-8 8v112a8 8 0 0 0 8 8h70l114 98V94z" fill="none" stroke="#fff" stroke-width="32" stroke-linejoin="round"/><path d="M320 320c9.74-19.38 16-40.84 16-64 0-23.48-6-44.42-16-64M368 368c19.48-33.92 32-64.06 32-112s-12-77.74-32-112" fill="none" stroke="#fff" stroke-width="32" stroke-linecap="round"/></svg>',
+  off: '<svg viewBox="0 0 512 512"><path d="M126 192H56a8 8 0 0 0-8 8v112a8 8 0 0 0 8 8h70l114 98V94z" fill="none" stroke="#fff" stroke-width="32" stroke-linejoin="round"/><path d="M416 208l-96 96M416 304l-96-96" stroke="#fff" stroke-width="32" stroke-linecap="round"/></svg>',
+}
+let muted = false
+$('mute').innerHTML = ICON.on
+$('mute').addEventListener('click', () => { muted = !muted; audio.setMuted(muted); $('mute').innerHTML = muted ? ICON.off : ICON.on; $('mute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute') })
+
+let toastT
+function toast(msg, ms = 1800) { const t = ui.toast; t.textContent = msg; t.classList.remove('hide'); clearTimeout(toastT); if (ms) toastT = setTimeout(() => t.classList.add('hide'), ms) }
+
+async function deliver(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type })
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return } catch (e) { if (e.name === 'AbortError') return } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+  toast(`Saved ${filename}`)
+}
+
+// the video: plays the whole thing once more and records the canvas with the mix
+$('saveVideo').addEventListener('click', () => {
+  const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+  const type = window.MediaRecorder && types.find(x => MediaRecorder.isTypeSupported(x))
+  if (!type) { toast("This browser can't record video. Try Chrome or Safari.", 3000); return }
+  const vs = cv.captureStream(30), as = audio.stream()
+  const stream = new MediaStream([...vs.getVideoTracks(), ...(as ? as.getAudioTracks() : [])])
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 })
+  const chunks = []
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data)
+  rec.onstop = () => { ui.toast.classList.add('hide'); deliver(new Blob(chunks, { type: type.split(';')[0] }), `claude-wrapped-${S.year}.${type.includes('mp4') ? 'mp4' : 'webm'}`) }
+  recording = rec
+  rec.start(500)
+  start()
+  toast('Recording. Keep this tab open.', 0)
+})
+
+$('saveImage').addEventListener('click', () => { frame(TOTAL - .01); cv.toBlob(b => deliver(b, `claude-wrapped-${S.year}.png`), 'image/png') })
+
+$('copy').addEventListener('click', async () => {
+  const txt = `my ${S.year} claude wrapped${S.name ? ` (${S.name})` : ''}: ${S.minutesPartial ? `${fmt(S.sessions)} sessions` : `${fmt(S.minutes)} minutes`}, ${fmt(S.prompts)} prompts, top project ${topP?.name || 'none'}, top tool ${tool?.name || 'none'}. status: ${S.status.name}. beat that.`
+  try { await navigator.clipboard.writeText(txt); toast('Copied. Go flex.') } catch { toast("Couldn't copy here", 2500) }
+})
+
+// #pick shows the font switch, #t=12 opens one frame, paused
+if (/pick/.test(location.hash)) {
+  const p = document.createElement('div'); p.className = 'pick'
+  p.innerHTML = Object.entries(FACES).map(([k, f]) => `<button data-f="${k}" class="${k === face ? 'on' : ''}">${f.label}</button>`).join('')
+  p.addEventListener('click', e => { const k = e.target.dataset.f; if (!k) return; face = k; localStorage.setItem('cw-font', k); p.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === k)); frame(shownAt) })
+  $('stage').appendChild(p)
+}
+const jump = location.hash.match(/t=([\d.]+)/)
+const shownAt = jump ? +jump[1] : POSTER
+Promise.allSettled([...Object.values(FACES).flatMap(f => [800, 700, 500].map(w => document.fonts.load(`${w} 100px ${f.css}`))), ...Object.values(IMG).map(im => im.decode().catch(() => {}))]).then(() => {
+  frame(shownAt)
+  if (jump) ui.play.classList.add('hide')
+  requestAnimationFrame(loop)
+})
+</script>
+</body>
+</html>
