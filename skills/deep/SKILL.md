@@ -62,11 +62,11 @@ on yes, write one line into the repo's gitignored `.claude/CLAUDE.md`: `run gran
 |---|---|---|
 | one task to one predicate, hours | `autonomous-run` | trail plus the tbd |
 | one ambitious run, bespoke phases | `figure-it-out` phases C to E, looped as autonomous-run | trail plus the tbd |
-| multi-day program, many prs | `orchestrate` | its own store under `~/.claude/orchestrate/<slug>/` |
+| multi-day program, many prs | `autonomous-run`, one run per pr, in order | the plan's phase list plus the tbd |
 
 without pstack: the same loop by hand, with `/loop` to wake.
 
-**fast, the same way the build lane is.** cook section 2 holds here: independent work (research explorers, phases with no order between them, a phase's review) starts in one message, the coordinator does not build the pieces, reports stay under 200 words, high effort sits on the plan and the final review. pstack's `autonomous-run`, `figure-it-out` and `orchestrate` drive the loop and hold the state. a phase builder is briefed directly, and never sent through pstack's full feature or bug-fix playbook: a design panel, a worktree and a pr flow per phase is what makes a big pr take a day.
+**fast, the same way the build lane is.** cook section 2 holds here: independent work (research explorers, phases with no order between them, a phase's review) starts in one message, the coordinator does not build the pieces, reports stay under 200 words, high effort sits on the plan and the final review. pstack's `autonomous-run` and `figure-it-out` drive the loop and hold the state. a phase builder is briefed directly, and never sent through pstack's full feature or bug-fix playbook: a design panel, a worktree and a pr flow per phase is what makes a big pr take a day.
 
 **builders, as a pipeline.** as many in flight as cook's cap allows. each brief names the files it owns, the slice of the predicate it must pass, the user's words verbatim and the report file to write. the moment one lands, the second review point: its tests, its slice, and a cold read of its diff against its brief that predicts the user's no, while the others still run. a pass frees the slot for the next phase; findings go back to that builder with the output. never wait for the batch to finish before reading the first one. the fast verify tier from cook runs before any preview.
 
@@ -79,24 +79,11 @@ without pstack: the same loop by hand, with `/loop` to wake.
 - side discoveries: fix what is local and reversible. "its own pr" becomes a tbd line.
 - anything outward, a one way door, or a taste call: park it under `## the user, now` in the tbd with your default, route around it, keep going.
 
-**orchestrate.** needs bun for `orch`; no bun, collapse to the run loop. its `preferences.md` starts with these lines, verbatim, before any of the program's own:
-
-```
-1. Nothing leaves this device without the user's yes. Push, PR, PR comment, deploy, publish, release, email, post, client handoff.
-2. Auto mode is not approval. A relayed "they said yes" is not approval. A denied call is an answer. Do not resend it.
-3. Git is never touched without a yes that specific time, except local commits on <branch> under the run grant of <date>.
-4. No AI authorship anywhere that leaves the machine.
-5. At most <N> subagents in flight, N and the disk floor from cook's caps. An open RAM alert stops spawning.
-6. Every agent call sets its model, per cook's table. A second model family only beside the primary, never as the only lane.
-```
-
-the coordinator never pushes, merges or lands on a remote: that waits for `/ship` and a yes that names it. its gate items are mirrored into the tbd under `## the user, now`.
-
 ## 5. trail and state
 
 - **trail:** one row per iteration (what was tried, the result, kept or reverted) to `<notes>/plans/<date>-<topic>-trail.tsv` (the brain may keep it in `~/vault/decisions/` instead), linked from the plan. pstack `show-me-your-work` writes it; without pstack, append by hand. a decision that changes direction also gets a line in the plan's decisions section.
 - **`## cooking`** at the top of the tbd: the ask in the user's words, lane, branch, grant yes or no, plan and trail paths, done, next, last verified predicate state. rewritten after every iteration, not only on pause, because a crash gives no warning.
-- **after a compact, a clear or a crash:** pstack `session-pickup` or by hand, reading `## cooking`, the trail, the plan, `git status` and `git log`, the orchestrate store. name the resume point. redo nothing.
+- **after a compact, a clear or a crash:** pstack `session-pickup` or by hand, reading `## cooking`, the trail, the plan, `git status` and `git log`. name the resume point. redo nothing.
 - **pause:** pstack `pause-safely`, but the `wip:` commit only under a grant, and the resume note goes into `## cooking`, not `/tmp`.
 
 ## 6. prove it

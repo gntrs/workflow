@@ -66,7 +66,7 @@ pstack (`github.com/ericlitman/open-pstack`, MIT) is an optional engine; the mid
 | fresh eyes on a plan or a diff | `/review` | `/review` |
 | one feature or bug in a known area | cook's fast loop (cook section 2), a pstack tool only by name | the same |
 | a hackathon, a prototype, a quick iteration | `/bbq` | `/bbq` |
-| long run to a checkable predicate | pstack's `autonomous-run` or `orchestrate` playbook | `/deep` drives it |
+| long run to a checkable predicate | pstack's `autonomous-run` playbook | `/deep` drives it |
 | resume after a compact, a clear or a crash | pstack's `session-pickup` playbook | read the `## cooking` entry first |
 | "catch me up" | `recall` | read the log, newest first |
 

@@ -97,6 +97,8 @@ none of it gets committed to a project repo.
 
 pstack is optional. where it and this file disagree, this file wins. without it, skip this section: the skills say what they do instead.
 
+- `/cook` is the door, pstack is the engine it calls. the session start block pstack injects ("invoke poteto-mode before any non trivial task") does not route the main thread: cook sizes the task and calls a pstack skill or playbook by name when the job calls for it. a subagent cook briefed to run a pstack playbook runs it in full.
+
 - `opening-a-pr` stops at `/ship`. never `gh pr create` on its own.
 - "commit liberally" means stage and tell the user.
 - babysit and fix-ci: fix locally, run the tests, `/ship` the push. draft reviewer replies, never send them.
