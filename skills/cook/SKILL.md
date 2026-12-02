@@ -132,3 +132,4 @@ never commit, push, open a pr, merge or deploy without the user's yes that speci
 | "is this the best outcome" | `/review` |
 | "hack it together", "quick prototype", a hackathon | `/bbq` |
 | "build a palette", "what goes with this color" | `/palette` |
+| "my wrapped", "my year with claude" | `/wrapped` |

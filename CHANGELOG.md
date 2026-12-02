@@ -2,8 +2,9 @@
 
 newest first. the installer prints the version it had and the one it wrote.
 
-## unreleased
+## 1.3.0
 
+- **`/wrapped`, your year with claude as a video.** a 100 second vertical story, spotify wrapped style, that claude narrates over a soundtrack synthesized from your own data, saved as an mp4. every number comes from your own logs or your own github: other machines send counts through `aggregate.mjs`, a file that is not its output is refused, and nothing is ever rounded up. `--github` adds your contributions, your org and its logo, your first commit co-authored by claude or cursor, and lines added as novels. node only, 34 tests in `skills/wrapped/test/`.
 - **pstack** pin moved from v1.21.0 to v1.22.0. poteto-mode is about 1,900 words, down from about 3,300. the six roles 1.22.0 retired are gone from `pstack/models.md` (hardest tasks, how explorer, how explainer, why, reflect, architect runners), and the sheet carries `# defaults: 3` so pstack does not ask for a setup rerun. your own `~/.claude/skills/pstack/models.md` is never rewritten: drop those rows by hand, or run `/setup-pstack`.
 - `orchestrate` is gone upstream. `/deep` runs a multi day program as `autonomous-run`, one run per pr, and the swarm shape that pointed at it runs by hand.
 - one clear entry: RULES.md says `/cook` is the door and pstack the engine it calls by name. pstack's session start line about poteto-mode no longer competes with it.

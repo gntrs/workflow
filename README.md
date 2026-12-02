@@ -6,7 +6,17 @@
   <img alt="let him /cook, workflow: the hold up, let him cook marmot meme. agent skills that plan, build, review early and stop for your yes." src="assets/hero-light.svg">
 </picture>
 
-skills for claude code and other coding agents. `/cook` sizes a task, builds it, reviews itself and stops before anything leaves your machine. `/bbq` builds a demo inside a time box.
+skills for claude code and other coding agents. `/cook` sizes a task, builds it, reviews itself and stops before anything leaves your machine. `/bbq` builds a demo inside a time box. `/wrapped` turns your year with claude into a video.
+
+## new: /wrapped, your year with claude
+
+your year with claude code as a 100 second vertical video, spotify wrapped style. claude narrates your numbers over a song made from your own data: sessions, prompts, your best streak, your main build, the tool you leaned on, your signature typo, the agents you ran. save it as an mp4 and post it.
+
+```
+node $HOME/.claude/skills/wrapped/wrapped.mjs --github
+```
+
+every number comes from your own logs and your own github, nothing typed in. used claude on more than one computer? `aggregate.mjs` brings the counts over without your prompt text. [skills/wrapped](skills/wrapped/SKILL.md)
 
 <img src="assets/memes/replaced.jpg" width="360" alt="meme: ai will replace you. me, who already replaced myself with claude">
 
@@ -109,6 +119,10 @@ optional. one notes vault every repo writes to, tidied while you're away. [skill
 
 one color in, four out: an accent, a soft tint and a dark, each made with the golden ratio. it prints the contrast between every pair, so you see which can carry text. [skills/palette](skills/palette/SKILL.md)
 
+### /wrapped
+
+your year with claude as a video to post, from your own logs. [skills/wrapped](skills/wrapped/SKILL.md)
+
 ### house rules
 
 these load on their own:
@@ -179,6 +193,7 @@ say yes in setup and you get `~/vault`, an obsidian folder where every repo keep
 - [pstack](https://github.com/ericlitman/open-pstack) (mit) is the engine underneath. optional, installed as a plugin, never copied in.
 - [glisse](https://github.com/0kzh/glisse) (mit) is the liquid glass the design skill uses when you ask for it. never installed on its own.
 - the slow cook follows dex horthy's talk "no vibes allowed": the context window is the lever, so progress goes into files.
+- `/wrapped` uses [allo](https://allo.joshpuckett.me/) (sil open font license), loaded from jsdelivr, and three blank meme templates from imgflip. a fan project, not made by or tied to anthropic or spotify.
 - the font is [figtree](https://github.com/erikdkennedy/figtree) (sil open font license, [assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 
 ## license
