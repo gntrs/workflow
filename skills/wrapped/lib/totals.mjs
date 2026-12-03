@@ -1,119 +1,71 @@
-// other machines send counts, not transcripts (aggregate.mjs, or a hand written summary).
+// other machines send counts, not transcripts: what aggregate.mjs wrote, as readTotals in wrapped.mjs lets it through.
 // this folds them into the stats this machine computed from its own logs.
-import { claudeStatus, bookTitle, dayLabel } from './stats.mjs'
+import { claudeStatus, dayLabel, clockLabel, dayFacts, hourFacts, projectFacts, deriveWork } from './stats.mjs'
 
-const DAY = 86400000
-const parseDay = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) }
-
-// totals: [{ host, local?, prompts, words?, days?: {'YYYY-MM-DD': n}, months?: [12], hours?: [24], projects?: {name: n},
-//            sessions?, minutes?, swears?, please?, thanks?, first?: { t, project, text? },
-//            activeDays?, streak?, busiest?: { date, prompts },
-//            extra?: { outputTokens, toolCalls, agentsSpawned, cookRuns } }]
-// a totals entry marked local: true is this machine, already inside stats, used only to fill what transcripts miss.
+// totals: [{ host, local?, prompts, words, days: {'YYYY-MM-DD': n}, hours: [24], projects: {name: n},
+//            sessions, minutes, swears, please, thanks, typos: {word: n}, first: { t, project } | null,
+//            v3 only: tokens: {bucket: {input, write5m, write1h, read, output}}, edit, read, agents, commits, interrupts,
+//            wrong, wordsHist: {words: prompts} }]
+// a v2 file has no v3 fields: it adds its prompts and hours, and nothing to tokens, tools or the median
+// an entry marked local: true is this machine. its prompts are already inside stats (collect reads the same
+// history.jsonl aggregate.mjs reads), so it adds nothing.
 export function applyTotals(stats, totals) {
   if (!totals?.length) return stats
   const others = totals.filter(t => !t.local)
-  const all = [{ ...localAsTotals(stats), ...(totals.find(t => t.local) || {}), _stats: true }, ...others]
+  const sum = f => others.reduce((a, t) => a + f(t), 0)
 
-  // prompts and words: this machine from stats, the rest summed
-  stats.prompts = sum(all.map(t => t._stats ? stats.prompts : t.prompts))
-  // an average over machines where only some counted words would be wrong, so then keep this machine's
-  if (others.every(t => typeof t.words === 'number')) {
-    stats.words = sum(all.map(t => t._stats ? stats.words : t.words))
-    stats.avgWords = Math.round(stats.words / stats.prompts)
-  }
-  stats.sessions = sum(all.map(t => t._stats ? stats.sessions : (t.sessions || 0)))
-  // this machine's minutes come from transcripts (agent time included), the others from their own count
-  stats.minutes = sum(all.map(t => t._stats ? Math.max(stats.minutes, t.minutes || 0) : (t.minutes || 0)))
-  // a machine that sent no minutes makes the total too low to show
-  stats.minutesPartial = others.some(t => typeof t.minutes !== 'number')
-  stats.longestSessionMinutes = Math.max(stats.longestSessionMinutes || 0, ...others.map(t => t.longestSessionMinutes || 0))
+  stats.prompts += sum(t => t.prompts)
+  stats.words += sum(t => t.words)
+  stats.avgWords = Math.round(stats.words / stats.prompts)
+  stats.sessions += sum(t => t.sessions)
+  // every machine sends its minutes. two machines used in the same hour still count that hour on each
+  stats.minutes += sum(t => t.minutes)
+  // longestSessionMinutes stays this machine's: aggregate.mjs does not send one
 
-  // days: a union where per day counts exist, so a day used on two machines counts once
-  const days = new Map()
-  for (const t of all) for (const [k, n] of Object.entries(t._stats ? stats._days || {} : t.days || {})) days.set(k, (days.get(k) || 0) + n)
-  const loose = all.filter(t => !t._stats && !t.days)
-  if (days.size) {
-    let best = null
-    for (const [k, n] of days) if (!best || n > best[1]) best = [k, n]
-    for (const t of loose) if (t.busiest && t.busiest.prompts > best[1]) best = [t.busiest.date, t.busiest.prompts]
-    const d = parseDay(best[0])
-    stats.busiestDay = { date: d.toISOString(), label: dayLabel(d), prompts: best[1] }
-    const stamps = [...days.keys()].map(k => parseDay(k).getTime()).sort((a, b) => a - b)
-    let run = 1, streak = 1
-    for (let i = 1; i < stamps.length; i++) { run = Math.round((stamps[i] - stamps[i - 1]) / DAY) === 1 ? run + 1 : 1; streak = Math.max(streak, run) }
-    stats.streak = Math.max(streak, ...loose.map(t => t.streak || 0))
-    // a machine without per day counts can only add its own total, so active days may count a shared day twice
-    stats.activeDays = days.size + sum(loose.map(t => t.activeDays || 0))
-  }
+  // days: one map over every machine, so a day used on two machines is one active day with both counts
+  const days = { ...stats._days }
+  for (const t of others) for (const [k, n] of Object.entries(t.days)) days[k] = (days[k] || 0) + n
+  Object.assign(stats, dayFacts(days))
 
-  // months and hours: from days where possible, else the machine's own arrays
-  const months = new Array(12).fill(0)
-  const hours = new Array(24).fill(0)
-  for (const t of all) {
-    const m = t._stats ? stats.months : t.months || monthsFromDays(t.days)
-    const h = t._stats ? stats.hours : t.hours
-    m?.forEach((n, i) => { months[i] += n || 0 })
-    h?.forEach((n, i) => { hours[i] += n || 0 })
-  }
-  stats.months = months
-  stats.hours = hours
-  stats.peakHour = hours.indexOf(Math.max(...hours))
-  const night = [22, 23, 0, 1, 2, 3, 4].reduce((s, h) => s + hours[h], 0)
-  const hoursTotal = sum(hours) || 1
-  stats.nightShare = night / hoursTotal
+  const hours = stats.hours.slice()
+  for (const t of others) t.hours.forEach((n, i) => { hours[i] += n })
+  Object.assign(stats, hourFacts(hours))
 
-  // projects
-  const proj = new Map()
-  for (const p of stats.topProjects) proj.set(p.name, p.prompts)
-  for (const t of others) for (const [n, c] of Object.entries(t.projects || {})) proj.set(n, (proj.get(n) || 0) + c)
-  const list = [...proj].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  stats.topProjects = list.slice(0, 5).map(([name, c], i) => ({ rank: i + 1, name, prompts: c, share: c / stats.prompts }))
-  stats.projectsCount = Math.max(stats.projectsCount, list.length)
+  const projects = { ...stats._projects }
+  for (const t of others) for (const [k, n] of Object.entries(t.projects)) projects[k] = (projects[k] || 0) + n
+  Object.assign(stats, projectFacts(projects, stats.prompts))
 
-  // the mouth
-  for (const k of ['swears', 'please', 'thanks']) stats.mouth[k] += sum(others.map(t => t[k] || 0))
+  for (const k of ['swears', 'please', 'thanks']) stats.mouth[k] += sum(t => t[k])
+  const typos = { ...stats.mouth.typos }
+  for (const t of others) for (const [w, n] of Object.entries(t.typos)) typos[w] = (typos[w] || 0) + n
+  stats.mouth.typos = typos
 
-  // the first prompt of the year, wherever it was typed
+  // the first prompt of the year, wherever it was typed. another machine sends no text
   for (const t of others) {
     if (!t.first || t.first.t >= Date.parse(stats.firstPrompt.t)) continue
     const d = new Date(t.first.t)
-    stats.firstPrompt = { t: d.toISOString(), day: dayLabel(d), clock: clock(d), text: t.first.text || '', project: t.first.project || 'a project' }
+    stats.firstPrompt = { t: d.toISOString(), day: dayLabel(d), clock: clockLabel(d), text: '', project: t.first.project || 'a project' }
     stats.since = d.toISOString()
   }
 
-  // what only the other machines' transcripts know
+  // work, tokens and habits from every machine, then the scenes built on them again
+  const work = stats._work ? structuredClone(stats._work) : { tokens: {}, edit: 0, read: 0, agents: 0, commits: 0, interrupts: 0, wrong: 0, wordsHist: {}, workDays: {}, workSessions: 0 }
   for (const t of others) {
-    const x = t.extra || {}
-    stats.outputTokens += x.outputTokens || 0
-    stats.toolCalls += x.toolCalls || 0
-    stats.agentsSpawned += x.agentsSpawned || 0
-    for (const [w, n] of Object.entries(x.typos || t.typos || {})) stats.mouth.typos[w] = (stats.mouth.typos[w] || 0) + n
-    for (const [name, count] of Object.entries(x.tools || {})) {
-      const tool = stats.topTools.find(t => t.name === name)
-      if (tool) tool.count += count; else stats.topTools.push({ name, count })
-    }
-    stats.topTools.sort((a, b) => b.count - a.count)
-    if (x.cookRuns) {
-      const cook = stats.topSkills.find(s => s.name === 'cook')
-      if (cook) cook.count += x.cookRuns; else stats.topSkills.push({ name: 'cook', count: x.cookRuns })
+    for (const k of ['edit', 'read', 'agents', 'commits', 'interrupts', 'wrong', 'workSessions']) work[k] = (work[k] || 0) + (t[k] || 0)
+    // a day with transcripts on two machines is one day
+    work.workDays = work.workDays || {}
+    for (const [d, n] of Object.entries(t.workDays || {})) work.workDays[d] = (work.workDays[d] || 0) + n
+    for (const [b, n] of Object.entries(t.wordsHist || {})) work.wordsHist[b] = (work.wordsHist[b] || 0) + n
+    for (const [b, x] of Object.entries(t.tokens || {})) {
+      const into = work.tokens[b] || (work.tokens[b] = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 })
+      for (const type of Object.keys(into)) into[type] += x[type] || 0
     }
   }
-  stats.topSkills.sort((a, b) => b.count - a.count)
+  deriveWork(stats, work)
 
-  stats.status = claudeStatus({ prompts: stats.prompts, nightShare: stats.nightShare, avgWords: stats.avgWords, projects: list })
-  stats.book = bookTitle(stats)
-  stats.machines = all.length
-  delete stats._days
+  const list = Object.entries(projects).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  stats.status = claudeStatus({ prompts: stats.prompts, nightShare: stats.nightShare, avgWords: stats.words / stats.prompts, projects: list })
+  stats._days = days
+  stats._projects = projects
   return stats
 }
-
-function localAsTotals() { return { local: true } }
-const sum = a => a.reduce((s, n) => s + (Number(n) || 0), 0)
-function monthsFromDays(days) {
-  if (!days) return null
-  const m = new Array(12).fill(0)
-  for (const [k, n] of Object.entries(days)) m[Number(k.slice(5, 7)) - 1] += n
-  return m
-}
-const clock = d => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`

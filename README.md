@@ -10,11 +10,15 @@ skills for claude code and other coding agents. `/cook` sizes a task, builds it,
 
 ## new: /wrapped, your year with claude
 
-your year with claude code as a 100 second vertical video, spotify wrapped style. claude narrates your numbers over a song made from your own data: sessions, prompts, your best streak, your main build, the tool you leaned on, your signature typo, the agents you ran. save it as an mp4 and post it.
+your year with claude code as a two minute vertical video, spotify wrapped style. claude narrates your numbers over a song made from your own data: your top model, the receipts, what your year would cost at api prices, your type, your clock, your best streak, your main build, your signature typo. save it as an mp4 and post it.
+
+no install, one line (needs node 20):
 
 ```
-node $HOME/.claude/skills/wrapped/wrapped.mjs --github
+npx github:gntrs/workflow --github
 ```
+
+already installed the workflow? `node $HOME/.claude/skills/wrapped/wrapped.mjs --github` does the same.
 
 every number comes from your own logs and your own github, nothing typed in. used claude on more than one computer? `aggregate.mjs` brings the counts over without your prompt text. [skills/wrapped](skills/wrapped/SKILL.md)
 
@@ -194,6 +198,7 @@ say yes in setup and you get `~/vault`, an obsidian folder where every repo keep
 - [glisse](https://github.com/0kzh/glisse) (mit) is the liquid glass the design skill uses when you ask for it. never installed on its own.
 - the slow cook follows dex horthy's talk "no vibes allowed": the context window is the lever, so progress goes into files.
 - `/wrapped` uses [allo](https://allo.joshpuckett.me/) (sil open font license), loaded from jsdelivr, and three blank meme templates from imgflip. a fan project, not made by or tied to anthropic or spotify.
+- the meme images, here and in `skills/wrapped/assets/`, belong to their owners and are not covered by the mit license.
 - the font is [figtree](https://github.com/erikdkennedy/figtree) (sil open font license, [assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 
 ## license

@@ -4,6 +4,9 @@
   "private": true,
   "description": "let him /cook: agent skills, rules and tools for Claude Code",
   "license": "MIT",
+  "bin": {
+    "wrapped": "skills/wrapped/wrapped.mjs"
+  },
   "type": "module",
   "scripts": {
     "check": "bash scripts/check.sh",

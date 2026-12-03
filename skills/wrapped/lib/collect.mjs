@@ -6,9 +6,16 @@ import zlib from 'node:zlib'
 function* jsonLines(file) {
   let text
   try { text = fs.readFileSync(file, 'utf8') } catch { return }
-  for (const line of text.split('\n')) {
+  yield* parseLines(text.split('\n'))
+}
+
+// only json objects. a torn line from a live session, a bare null or a number is skipped
+function* parseLines(lines) {
+  for (const line of lines) {
     if (!line.trim()) continue
-    try { yield JSON.parse(line) } catch { /* a torn line from a live session, skip it */ }
+    let o
+    try { o = JSON.parse(line) } catch { continue }
+    if (o && typeof o === 'object' && !Array.isArray(o)) yield o
   }
 }
 
@@ -32,13 +39,50 @@ function promptText(content) {
 }
 
 // claude code injects these as "user" turns. they are not the human typing.
-const NOT_HUMAN = /^\s*(<command-|<local-command|<system-reminder|<bash-|<task-notification|Caveat:|Base directory for this skill)/
+const NOT_HUMAN = /^\s*(<command-|<local-command|<system-reminder|<bash-|<task-notification|Caveat:|Base directory for this skill|This session is being continued from a previous conversation)/
+const SLASH = /^\s*<command-(name|message)>/
+
+// a user turn the person typed, or why not: a compact summary, an agent report, a skill body
+function typedByHuman(o, text, isSubagent) {
+  if (isSubagent || o.isSidechain || o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly) return false
+  if (NOT_HUMAN.test(text)) return false
+  // agent reports and task notifications arrive as user turns too
+  if (o.promptSource === 'system' || o.promptSource === 'sdk') return false
+  if (o.turnOrigin && o.turnOrigin !== 'human') return false
+  if (/^(peer|task-notification|coordinator)$/.test(o.origin?.kind || '')) return false
+  return true
+}
+
+const emptyRecords = () => ({ prompts: [], slash: [], events: [], tools: [], models: [], usage: [], interrupts: [], sources: { transcripts: 0, history: 0 } })
+
+// `git commit`, `git -C dir commit`, `git -c k=v commit --amend`, inside a && chain too. never `git commit-tree` or `echo git commit`
+const GIT_COMMIT = /(?:^|[;&|(\n]\s*)(?:\w+=\S*\s+)*git(?:\s+-(?:C|c)\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--?[\w-]+(?:=\S+)?)*\s+commit(?![\w-])/
+export const isGitCommit = cmd => typeof cmd === 'string' && GIT_COMMIT.test(cmd)
+
+const tokens = n => (Number.isFinite(Number(n)) && Number(n) > 0 ? Math.floor(Number(n)) : 0)
+// every token type a response was billed for. cache writes split by lifetime when the log has the split,
+// else all of cache_creation_input_tokens is a 5 minute write, the default and the cheaper one
+export function usageOf(u) {
+  if (!u || typeof u !== 'object') return null
+  const cc = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null
+  const split = cc && ('ephemeral_5m_input_tokens' in cc || 'ephemeral_1h_input_tokens' in cc)
+  return {
+    input: tokens(u.input_tokens),
+    write5m: split ? tokens(cc.ephemeral_5m_input_tokens) : tokens(u.cache_creation_input_tokens),
+    write1h: split ? tokens(cc.ephemeral_1h_input_tokens) : 0,
+    read: tokens(u.cache_read_input_tokens),
+    output: tokens(u.output_tokens),
+  }
+}
 
 export function collect(claudeDir) {
   const transcripts = walk(path.join(claudeDir, 'projects'))
-  const records = { prompts: [], events: [], tools: [], models: [], interrupts: [], sources: { transcripts: transcripts.length, history: 0 } }
-  const sessionsSeen = new Set()
+  const records = emptyRecords()
+  records.sources.transcripts = transcripts.length
 
+  // a streamed answer is written as one line per content block, each with the same message id and usage.
+  // one answer is one bill, so it counts once
+  const billed = new Map()
   for (const file of transcripts) {
     const isSubagent = file.includes(`${path.sep}subagents${path.sep}`)
     for (const o of jsonLines(file)) {
@@ -53,35 +97,69 @@ export function collect(claudeDir) {
         if (text == null) continue
         if (text.startsWith('[Request interrupted')) { records.interrupts.push({ t }); continue }
         records.events.push({ t, session })
-        if (isSubagent || o.isSidechain || o.isMeta || NOT_HUMAN.test(text)) continue
-        // agent reports and task notifications arrive as user turns too
-        if (o.promptSource === 'system' || /^(peer|task-notification|coordinator)$/.test(o.origin?.kind || '')) continue
-        sessionsSeen.add(session)
+        if (!isSubagent && !o.isSidechain && SLASH.test(text)) { records.slash.push({ t, session }); continue }
+        if (!typedByHuman(o, text, isSubagent)) continue
         records.prompts.push({ t, session, project, text })
       } else if (o.type === 'assistant' && o.message) {
         const m = o.message
         // agents working while you wait is time spent with claude too
         records.events.push({ t, session })
         if (m.model && m.model !== '<synthetic>') records.models.push({ t, model: m.model, out: Number(m.usage?.output_tokens) || 0 })
+        const u = m.model && m.model !== '<synthetic>' && !o.isApiErrorMessage ? usageOf(m.usage) : null
+        if (u) {
+          const id = m.id || o.requestId || null
+          const rec = { t, id, session, model: String(m.model), speed: m.usage.speed === 'fast' ? 'fast' : 'standard', ...u }
+          const prev = id && billed.get(id)
+          // the copies carry the same usage. if one ever differs, the fuller one is the final count
+          if (!prev) { if (id) billed.set(id, rec); records.usage.push(rec) } else if (rec.output > prev.output) Object.assign(prev, rec)
+        }
         for (const b of Array.isArray(m.content) ? m.content : []) {
           if (b?.type !== 'tool_use') continue
           const skill = b.name === 'Skill' ? b.input?.skill : null
-          records.tools.push({ t, id: b.id || null, name: b.name, skill: typeof skill === 'string' ? skill : null })
+          const tool = { t, id: b.id || null, name: b.name, skill: typeof skill === 'string' ? skill : null }
+          // only the fact that a commit ran, never its message
+          if (b.name === 'Bash' && isGitCommit(b.input?.command)) tool.commit = true
+          records.tools.push(tool)
         }
       }
     }
   }
 
-  // history.jsonl keeps every prompt even after transcripts age out (30 days by default).
-  // add the prompts from sessions whose transcript is gone.
-  for (const o of jsonLines(path.join(claudeDir, 'history.jsonl'))) {
+  addHistory(records, jsonLines(path.join(claudeDir, 'history.jsonl')))
+  return records
+}
+
+// history.jsonl alone, as records. what aggregate.mjs gets when it is handed lines instead of a folder
+export function fromHistory(lines) {
+  return addHistory(emptyRecords(), parseLines(lines))
+}
+
+// an old history line has no session id. it is the same prompt as a transcript one typed this close with the same text
+const SAME_PROMPT_MS = 60 * 1000
+
+// history.jsonl keeps every prompt even after transcripts age out (30 days by default).
+// add the prompts from sessions whose transcript is gone.
+function addHistory(records, objects) {
+  const sessionsSeen = new Set(records.prompts.map(p => p.session))
+  for (const s of records.slash) sessionsSeen.add(s.session)
+  const byText = new Map()
+  for (const p of records.prompts) {
+    const k = p.text.trim()
+    if (!byText.has(k)) byText.set(k, [])
+    byText.get(k).push(p.t)
+  }
+  for (const o of objects) {
     const t = Number(o.timestamp)
     if (!Number.isFinite(t) || typeof o.display !== 'string') continue
     if (o.sessionId && sessionsSeen.has(o.sessionId)) continue
     const text = o.display
-    if (!text.trim() || text.startsWith('/')) continue
+    if (!text.trim()) continue
+    if (!o.sessionId && (byText.get(text.trim()) || []).some(x => Math.abs(x - t) <= SAME_PROMPT_MS)) continue
+    // without an id the 3 hour rule in stats.mjs splits a project into sittings
+    const session = o.sessionId || `h:${o.project || ''}`
+    if (text.trimStart().startsWith('/')) { records.slash.push({ t, session }); continue }
+    if (NOT_HUMAN.test(text)) continue
     records.sources.history++
-    const session = o.sessionId || `h:${o.project}:${new Date(t).toDateString()}`
     records.prompts.push({ t, session, project: o.project || null, text })
     records.events.push({ t, session })
   }
@@ -91,7 +169,7 @@ export function collect(claudeDir) {
 // a claude.ai export (settings, privacy, export data): phone, web and desktop chats.
 // takes the zip, the unzipped folder, or conversations.json itself.
 export function collectClaudeAi(where) {
-  const records = { prompts: [], events: [], tools: [], models: [], interrupts: [], sources: { transcripts: 0, history: 0, claudeAi: 0 } }
+  const records = { ...emptyRecords(), sources: { transcripts: 0, history: 0, claudeAi: 0 } }
   let text = null
   try {
     const st = fs.statSync(where)
@@ -144,12 +222,12 @@ export function readZipEntry(buf, wanted) {
 
 // merge several exports (one per machine) into one record set.
 export function merge(list) {
-  const out = { prompts: [], events: [], tools: [], models: [], interrupts: [], sources: { transcripts: 0, history: 0 } }
+  const out = emptyRecords()
   // the same machine sent twice must not count twice
   const seen = new Set()
-  const key = (k, x) => k === 'prompts' || k === 'events' ? `${k}|${x.session}|${x.t}` : k === 'tools' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.name}|${Math.random()}`) : k === 'models' ? `${k}|${x.t}|${x.model}|${x.out}` : `${k}|${x.t}`
+  const key = (k, x) => k === 'prompts' || k === 'events' || k === 'slash' ? `${k}|${x.session}|${x.t}` : k === 'tools' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.name}|${Math.random()}`) : k === 'models' ? `${k}|${x.t}|${x.model}|${x.out}` : k === 'usage' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.model}|${x.input}|${x.output}`) : `${k}|${x.t}`
   for (const r of list) {
-    for (const k of ['prompts', 'events', 'tools', 'models', 'interrupts']) for (const x of r[k] || []) { const id = key(k, x); if (seen.has(id)) continue; seen.add(id); out[k].push(x) }
+    for (const k of ['prompts', 'slash', 'events', 'tools', 'models', 'usage', 'interrupts']) for (const x of r[k] || []) { const id = key(k, x); if (seen.has(id)) continue; seen.add(id); out[k].push(x) }
     out.sources.transcripts += r.sources?.transcripts || 0
     out.sources.history += r.sources?.history || 0
   }

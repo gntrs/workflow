@@ -1,13 +1,14 @@
 // pure math: records in, the numbers the story shows out. local time of the machine running it.
+import { bucketKey, bucketModel, baseModel, modelName, costOf, PRICES_DATE, NAMES } from './prices.mjs'
 
 const IDLE_MS = 15 * 60 * 1000
+const SITTING_MS = 3 * 3600000
 const DAY = 86400000
 
-const SWEARS = /\b(fuck\w*|shit\w*|bullshit|wtf|damn\w*|crap|bs)\b/gi
+// no bare "bs": it is a dd flag and a css prefix as often as it is a swear
+const SWEARS = /\b(fuck\w*|shit\w*|bullshit|wtf|damn\w*|crap)\b/gi
 const PLEASE = /\b(please|pls|plz)\b/gi
 const THANKS = /\b(thanks|thank you|thx|ty)\b/gi
-const UGLY = /\b(ugly|mid|slop|sloppy)\b/gi
-const STILL_BROKEN = /\b(still (broken|not working|doesn'?t work|wrong|ugly)|doesn'?t work|not working)\b/gi
 // fast typing, the classics. only words that are never real english, so nothing correct gets counted
 export const TYPOS = ['jsut', 'psuh', 'teh', 'taht', 'thta', 'adn', 'waht', 'wiht', 'hte', 'becasue', 'becuase', 'soemthing', 'somehting', 'udpate', 'cahnge', 'evne', 'ecven', 'clsoe', 'tahn', 'yuo', 'fo', 'thsi', 'thier', 'recieve', 'seperate', 'definately', 'wierd', 'tomorow', 'untill']
 export function countTypos(text) {
@@ -16,10 +17,15 @@ export function countTypos(text) {
   return out
 }
 
-const STOP = new Set(('the a an and or but if then so to of in on at for with from by is are was were be been it its this that these those i me my you your we our they them he she do does did done have has had not no yes can could would should will just like also as about into over all any some more most other than too very what which who how when where why there here up out get got make made want need let lets use one two now new see go going im dont its thats ok okay yeah well really thing things something way some kind sure right good still even only much many back first last same each every after before because while again maybe actually know think also please pls hey hi ill ive id youre theyre isnt doesnt cant wont didnt arent wasnt whats lets theres').split(' '))
+// the person telling claude it got it wrong. one prompt counts once however many of these it holds
+export const WRONG = ["that's wrong", 'thats wrong', 'that is wrong', "you're wrong", 'youre wrong', 'you are wrong', 'wrong again', 'still wrong',
+  'not what i asked', 'not what i meant', 'still broken', 'you broke it', 'you broke']
+const WRONG_RE = new RegExp(`(?<![\\p{L}\\p{N}])(${WRONG.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'u')
+export const saysWrong = text => WRONG_RE.test(String(text).toLowerCase().replace(/[\u2018\u2019]/g, "'"))
 
 const count = (s, re) => (s.match(re) || []).length
-const words = s => s.toLowerCase().match(/[a-z][a-z'’-]{1,}/g) || []
+// a word is a run of letters or digits, any alphabet, with ' or - inside it
+export const words = s => s.toLowerCase().match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []
 
 export function projectName(p) {
   if (!p) return 'no project'
@@ -28,16 +34,9 @@ export function projectName(p) {
   // a session started in the home folder or system32 is not a project
   if (parts.length <= 3 && /^(users|home)$/i.test(parts.at(-2) || '')) return '~ home'
   if (/^system32$/i.test(last)) return '~ home'
+  // the claude config folder itself (and any dot folder) is setup, not a project
+  if (last.startsWith('.')) return '~ home'
   return last
-}
-
-function prettyModel(m) {
-  const s = String(m).toLowerCase()
-  const fam = ['opus', 'sonnet', 'haiku', 'fable'].find(f => s.includes(f))
-  if (!fam) return m
-  // one or two digit parts only, so a date stamp like 20250514 is never read as a version
-  const v = s.match(/-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)/)
-  return fam[0].toUpperCase() + fam.slice(1) + (v ? ` ${v[1]}${v[2] ? '.' + v[2] : ''}` : '')
 }
 
 // cut on a word, never mid word
@@ -62,175 +61,288 @@ function top(map, n) {
   return [...map].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n)
 }
 
-function hash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
-
+// active time is one person's time: every event from every session on one line, so two sessions
+// running side by side count once. a gap up to 15 minutes is still active, each burst counts at least a minute
 export function activeMinutes(events) {
-  const bySession = new Map()
-  for (const e of events) {
-    if (!bySession.has(e.session)) bySession.set(e.session, [])
-    bySession.get(e.session).push(e.t)
-  }
-  let ms = 0
+  const ts = events.map(e => e.t).sort((x, y) => x - y)
+  if (!ts.length) return { minutes: 0, longestMinutes: 0 }
+  let ms = 60000
+  let run = 60000
   let longest = 0
-  for (const ts of bySession.values()) {
-    ts.sort((a, b) => a - b)
-    let run = 60000
-    let sessionMs = 60000
-    for (let i = 1; i < ts.length; i++) {
-      const gap = ts[i] - ts[i - 1]
-      if (gap <= IDLE_MS) { run += gap; sessionMs += gap } else { longest = Math.max(longest, run); run = 60000; sessionMs += 60000 }
-    }
-    longest = Math.max(longest, run)
-    ms += sessionMs
+  for (let i = 1; i < ts.length; i++) {
+    const gap = ts[i] - ts[i - 1]
+    if (gap <= IDLE_MS) { run += gap; ms += gap } else { longest = Math.max(longest, run); run = 60000; ms += 60000 }
   }
-  return { minutes: Math.round(ms / 60000), longestMinutes: Math.round(longest / 60000), sessions: bySession.size }
+  longest = Math.max(longest, run)
+  // whole minutes, rounded down: a minute and a half is one minute
+  return { minutes: Math.floor(ms / 60000), longestMinutes: Math.floor(longest / 60000) }
+}
+
+// a session is one conversation, split where you walked away for over 3 hours.
+// a resumed conversation the next day is a new sitting, and a history line without an id still splits
+export function countSessions(prompts) {
+  const by = new Map()
+  for (const p of prompts) { if (!by.has(p.session)) by.set(p.session, []); by.get(p.session).push(p.t) }
+  let n = 0
+  for (const ts of by.values()) {
+    ts.sort((x, y) => x - y)
+    n += 1 + ts.slice(1).filter((t, i) => t - ts[i] > SITTING_MS).length
+  }
+  return n
+}
+
+const pad2 = x => String(x).padStart(2, '0')
+export const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
+
+// the counts both the video and aggregate.mjs show, from one place so they never drift.
+// prompts and events already cut to the year
+export function tally(prompts, events) {
+  const time = activeMinutes(events)
+  const out = { prompts: prompts.length, words: 0, days: {}, hours: new Array(24).fill(0), projects: {}, sessions: countSessions(prompts), minutes: time.minutes, longestMinutes: time.longestMinutes, swears: 0, please: 0, thanks: 0, wrong: 0, wordsHist: {}, typos: {}, first: null }
+  for (const p of prompts) {
+    const k = dayKey(p.t)
+    out.days[k] = (out.days[k] || 0) + 1
+    out.hours[new Date(p.t).getHours()]++
+    const n = projectName(p.project)
+    out.projects[n] = (out.projects[n] || 0) + 1
+    const n2 = words(p.text).length
+    out.words += n2
+    // words per prompt, capped: enough for a median that other machines can add to
+    const b = Math.min(n2, WORDS_CAP)
+    out.wordsHist[b] = (out.wordsHist[b] || 0) + 1
+    if (saysWrong(p.text)) out.wrong++
+    out.swears += count(p.text, SWEARS)
+    out.please += count(p.text, PLEASE)
+    out.thanks += count(p.text, THANKS)
+    for (const [w, c] of Object.entries(countTypos(p.text))) out.typos[w] = (out.typos[w] || 0) + c
+    if (!out.first || p.t < out.first.t) out.first = { t: p.t, project: n, text: p.text }
+  }
+  return out
+}
+
+export const WORDS_CAP = 200
+const BUILD_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
+const READ_TOOLS = new Set(['Read', 'Grep', 'Glob'])
+const AGENT_TOOLS = new Set(['Agent', 'Task'])
+
+// what claude did, from tool calls and billed responses already cut to the year. aggregate.mjs sends these too
+export function tallyWork(tools, usage, interrupts) {
+  const out = { tokens: {}, edit: 0, read: 0, agents: 0, commits: 0, interrupts: interrupts.length, workDays: {}, workSessions: 0 }
+  const sessions = new Set()
+  for (const x of tools) {
+    if (BUILD_TOOLS.has(x.name)) out.edit++
+    else if (READ_TOOLS.has(x.name)) out.read++
+    else if (AGENT_TOOLS.has(x.name)) out.agents++
+    if (x.commit) out.commits++
+  }
+  for (const u of usage) {
+    const k = bucketKey(u)
+    const t = out.tokens[k] || (out.tokens[k] = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 })
+    for (const type of Object.keys(t)) t[type] += u[type] || 0
+    const d = dayKey(u.t); out.workDays[d] = (out.workDays[d] || 0) + 1
+    if (u.session) sessions.add(u.session)
+  }
+  out.workSessions = sessions.size
+  return out
+}
+
+// the lower middle prompt, so a median never reads longer than what was typed
+export function medianOf(hist) {
+  const entries = Object.entries(hist || {}).map(([k, n]) => [Number(k), n]).sort((a, b) => a[0] - b[0])
+  const total = entries.reduce((a, [, n]) => a + n, 0)
+  if (!total) return 0
+  let seen = 0
+  const mid = Math.floor((total - 1) / 2)
+  for (const [k, n] of entries) { seen += n; if (seen > mid) return k }
+  return 0
+}
+
+// four axes, one letter each. B builder: edits are at least a quarter of edits plus reads. C crew: one agent or more
+// per session on average. N night: 30% or more of prompts between 22:00 and 05:00. L long: median prompt of 25 words or more
+export const TYPE_RULES = { buildShare: 0.25, agentsPerSession: 1, nightShare: 0.30, medianWords: 25 }
+export const TYPES = {
+  BCNQ: ['Midnight Foreman', 'Few words, a full crew, shipping while the city sleeps.'],
+  BCNL: ['Midnight Architect', 'Long briefs, a crew on every task, built after dark.'],
+  BCDQ: ['The Foreman', 'Short calls, many hands, the work keeps moving.'],
+  BCDL: ['The Architect', 'Full blueprints and a crew to match.'],
+  BSNQ: ['Night Welder', 'Short sparks, no backup needed, after hours.'],
+  BSNL: ['Lamplight Author', 'Long drafts, one pair of hands, written by lamplight.'],
+  BSDQ: ['The Machinist', 'Few words, steady hands, parts off the line all day.'],
+  BSDL: ['The Craftsman', 'Detailed plans, built by hand, start to finish.'],
+  RCNQ: ['Night Detective', 'Quick questions, a team of agents, cases closed by dawn.'],
+  RCNL: ['Midnight Scholar', 'Deep questions and a research crew, reading past midnight.'],
+  RCDQ: ['Scout Leader', 'Short orders, scouts sent out, the whole map read by noon.'],
+  RCDL: ['The Professor', 'Long questions, a lab full of agents, every source read.'],
+  RSNQ: ['Night Owl', 'Sharp questions, alone with the code, long after dark.'],
+  RSNL: ['Lighthouse Keeper', 'Long reads on a solo watch, the light on all night.'],
+  RSDQ: ['The Inspector', 'Sharp questions, one set of eyes, nothing gets past.'],
+  RSDL: ['The Cartographer', 'Long questions, every corner of the code mapped.'],
+}
+export function personType({ edit, read, agents, sessions, nightShare, medianWords }) {
+  const letters = (edit > 0 && edit >= (edit + read) * TYPE_RULES.buildShare ? 'B' : 'R')
+    + (sessions > 0 && agents / sessions >= TYPE_RULES.agentsPerSession ? 'C' : 'S')
+    + (nightShare >= TYPE_RULES.nightShare ? 'N' : 'D')
+    + (medianWords >= TYPE_RULES.medianWords ? 'L' : 'Q')
+  const [name, line] = TYPES[letters]
+  return { letters, name, line }
+}
+
+// the busiest four hours of the day, wrapping past midnight. on a tie, the window centered on the prompts wins.
+// the label is the same call the type makes: 30% or more of prompts between 22:00 and 05:00 is a night builder,
+// whatever the peak, so the clock and the type never disagree and a night owl is never called anything else
+export function peakClock(hours, nightShare = 0) {
+  let best = 0, bestN = -1, bestOff = Infinity
+  for (let h = 0; h < 24; h++) {
+    let n = 0, off = 0
+    for (let i = 0; i < 4; i++) { const x = hours[(h + i) % 24] || 0; n += x; off += x * Math.abs(i - 1.5) }
+    if (n > bestN || (n === bestN && off < bestOff)) { best = h; bestN = n; bestOff = off }
+  }
+  const mid = (best + 2) % 24
+  const night = nightShare >= TYPE_RULES.nightShare
+  const part = night ? 'Night' : mid >= 5 && mid < 12 ? 'Morning' : mid >= 12 && mid < 17 ? 'Afternoon' : mid >= 17 && mid < 22 ? 'Evening' : 'Night'
+  return { label: `${part} Builder`, peak: [best, (best + 4) % 24], nightPct: Math.floor(nightShare * 100) }
+}
+
+// the top three models by what they wrote. an id with no known name shows as itself
+export function topModelsOf(tokens) {
+  const out = new Map()
+  for (const [k, t] of Object.entries(tokens || {})) {
+    const id = baseModel(bucketModel(k))
+    out.set(id, (out.get(id) || 0) + (t.output || 0))
+  }
+  const total = [...out.values()].reduce((a, n) => a + n, 0)
+  if (!total) return []
+  // an id with no known name (a proxy, a cloud route) never reaches the video. it still counts in the shares
+  return top([...out].filter(([id, n]) => n > 0 && NAMES[id]), 3).map(([id, n]) => ({ id, name: modelName(id), share: n / total }))
+}
+
+// the list price of every billed token, rounded down to whole dollars
+// days: the days the token logs cover, not the whole year from history, or the day rate reads low
+export function priceOf(tokens, activeDays) {
+  const { usd, unpriced } = costOf(tokens)
+  return { usd: Math.floor(usd), perDay: activeDays > 0 ? Math.floor(usd / activeDays) : 0, date: PRICES_DATE, unpriced }
+}
+
+export const RECEIPT_MIN = 10
+const RECEIPTS = [
+  ['interrupts', 'times you hit Esc mid answer', 'You saw where it was going.'],
+  ['commits', 'commits I made for you', 'Signed, shipped, in the log.'],
+  ['please', 'times you said please', 'Manners, at scale.'],
+  ['thanks', 'times you said thanks', 'Gratitude, on the record.'],
+  ['wrong', 'times you told me I was wrong', 'Every one made the code better.'],
+]
+export const receiptsOf = counts => RECEIPTS.filter(([k]) => (counts[k] || 0) >= RECEIPT_MIN).map(([key, label, line]) => ({ key, count: counts[key], label, line }))
+
+// the scenes that read work, tokens and habits. stats already holds sessions, hours, mouth and activeDays,
+// work is tallyWork plus the prompt counts it needs. run again after other machines fold in
+export function deriveWork(s, work) {
+  s.topModels = topModelsOf(work.tokens)
+  // tokens, tools and agents live only in transcripts, which claude code keeps 30 days by default, so their
+  // rates divide by the days and sessions the transcripts cover, never by the whole year from history
+  const workDays = Object.keys(work.workDays || {}).length
+  s.price = priceOf(work.tokens, workDays)
+  s.clock = peakClock(s.hours, s.nightShare)
+  s.type = personType({ edit: work.edit, read: work.read, agents: work.agents, sessions: work.workSessions || 0, nightShare: s.nightShare, medianWords: medianOf(work.wordsHist) })
+  s.receipts = receiptsOf({ interrupts: work.interrupts, commits: work.commits, please: s.mouth.please, thanks: s.mouth.thanks, wrong: work.wrong })
+  Object.defineProperty(s, '_work', { value: work, enumerable: false, configurable: true, writable: true })
+  return s
 }
 
 export function claudeStatus({ prompts, nightShare, avgWords, projects }) {
   const [a, b] = projects
   const share = x => (x && prompts ? x[1] / prompts : 0)
-  if (nightShare >= 0.35) return { key: 'night', name: 'Creature of the Night', line: `${Math.round(nightShare * 100)}% of your prompts were sent after 10 PM. Neither of us sleeps.` }
-  if (prompts >= 3000) return { key: 'lifer', name: 'Ride or Die', line: `${prompts.toLocaleString('en-US')} prompts in one year. You don't visit, you live here.` }
-  if (avgWords >= 60) return { key: 'yapper', name: 'The Yapper', line: `Your average prompt was ${Math.round(avgWords)} words. I read every single one.` }
-  if (share(a) >= 0.6) return { key: 'married', name: 'Happily Married', line: `${Math.round(share(a) * 100)}% of everything went to ${a[0]}. Loyal to a fault.` }
-  if (b && share(b) >= 0.25 && share(a) - share(b) <= 0.12) return { key: 'complicated', name: "It's Complicated", line: `${a[0]} and ${b[0]}, back and forth all year. Pick one.` }
-  if (projects.length >= 12) return { key: 'serial', name: 'Serial Starter', line: `${projects.length} projects. Finishing is optional.` }
-  return { key: 'situationship', name: 'Situationship', line: 'Short sessions, no labels. You call when you need something.' }
+  if (nightShare >= 0.35) return { key: 'night', name: 'Creature of the Night' }
+  if (prompts >= 3000) return { key: 'lifer', name: 'Ride or Die' }
+  if (avgWords >= 60) return { key: 'yapper', name: 'The Yapper' }
+  if (share(a) >= 0.6) return { key: 'married', name: 'Happily Married' }
+  if (b && share(b) >= 0.25 && share(a) - share(b) <= 0.12) return { key: 'complicated', name: "It's Complicated" }
+  if (projects.length >= 12) return { key: 'serial', name: 'Serial Starter' }
+  return { key: 'situationship', name: 'Situationship' }
 }
 
-export function bookTitle(s) {
-  const p = s.topProjects[0]?.name || 'nothing'
-  const tool = s.topTools[0]?.name || 'vibes'
-  const titles = [
-    `The ${p} Chronicles`,
-    `${s.mouth.please || 'Zero'} Ways to Say Please`,
-    `A Field Guide to ${tool}`,
-    `It Worked on My Machine`,
-    `Midnight at ${p}`,
-    `Fix It (Again)`,
-    `${p}: A Love Story`,
-    `Everything Is a ${tool} Call`,
-  ]
-  if (s.mouth.stillBroken >= 5) return 'Still Broken: A Memoir'
-  if (s.status.key === 'night') return `Midnight at ${p}`
-  return titles[hash(p + tool) % titles.length]
+// local time, like every day and hour count
+export function inYearOf(year) {
+  const from = new Date(year, 0, 1).getTime()
+  const to = new Date(year + 1, 0, 1).getTime()
+  return x => x.t >= from && x.t < to
 }
 
 export function computeStats(records, { year = new Date().getFullYear(), name = '' } = {}) {
-  const from = new Date(year, 0, 1).getTime()
-  const to = new Date(year + 1, 0, 1).getTime()
-  const inYear = x => x.t >= from && x.t < to
+  const inYear = inYearOf(year)
   const prompts = records.prompts.filter(inYear).sort((a, b) => a.t - b.t)
   const events = records.events.filter(inYear)
   const tools = records.tools.filter(inYear)
-  const models = records.models.filter(inYear)
-  const interrupts = records.interrupts.filter(inYear).length
+  const usage = (records.usage || []).filter(inYear)
+  const interrupts = (records.interrupts || []).filter(inYear)
 
   if (!prompts.length) return { year, name, empty: true }
 
-  const time = activeMinutes(events)
-
-  const byProject = new Map()
-  const sessionsByProject = new Map()
-  for (const p of prompts) {
-    const n = projectName(p.project)
-    byProject.set(n, (byProject.get(n) || 0) + 1)
-    if (!sessionsByProject.has(n)) sessionsByProject.set(n, new Set())
-    sessionsByProject.get(n).add(p.session)
-  }
-  const projectList = top(byProject, Infinity)
-  const topProjects = projectList.slice(0, 5).map(([n, c], i) => ({
-    rank: i + 1, name: n, prompts: c, share: c / prompts.length, sessions: sessionsByProject.get(n).size,
-  }))
+  const t = tally(prompts, events)
+  const projectList = top(Object.entries(t.projects), Infinity)
 
   const toolMap = new Map()
   const skillMap = new Map()
-  for (const t of tools) {
-    toolMap.set(t.name, (toolMap.get(t.name) || 0) + 1)
-    if (t.skill) { const k = t.skill.split(':').at(-1); skillMap.set(k, (skillMap.get(k) || 0) + 1) }
+  for (const x of tools) {
+    toolMap.set(x.name, (toolMap.get(x.name) || 0) + 1)
+    if (x.skill) { const k = x.skill.split(':').at(-1); skillMap.set(k, (skillMap.get(k) || 0) + 1) }
   }
   const topTools = top(toolMap, 5).map(([n, c]) => ({ name: toolName(n), count: c }))
   const topSkills = top(skillMap, 5).map(([n, c]) => ({ name: n, count: c }))
 
-  const modelMap = new Map()
-  for (const m of models) { const k = prettyModel(m.model); modelMap.set(k, (modelMap.get(k) || 0) + 1) }
-  const topModels = top(modelMap, 5).map(([n, c]) => ({ name: n, share: c / models.length }))
+  const mouth = { swears: t.swears, please: t.please, thanks: t.thanks, typos: t.typos }
 
-  const hours = new Array(24).fill(0)
-  const months = new Array(12).fill(0)
-  const days = new Map()
-  for (const p of prompts) {
-    const d = new Date(p.t)
-    hours[d.getHours()]++
-    months[d.getMonth()]++
-    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-    days.set(key, (days.get(key) || 0) + 1)
-  }
-  const peakHour = hours.indexOf(Math.max(...hours))
-  const night = [22, 23, 0, 1, 2, 3, 4].reduce((s, h) => s + hours[h], 0)
-  const [busiestKey, busiestCount] = top(days, 1)[0]
-  const [by, bm, bd] = busiestKey.split('-').map(Number)
-
-  // longest run of consecutive days with at least one prompt
-  const dayStamps = [...days.keys()].map(k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m, d).getTime() }).sort((a, b) => a - b)
-  let streak = 1
-  let run = 1
-  for (let i = 1; i < dayStamps.length; i++) {
-    run = Math.round((dayStamps[i] - dayStamps[i - 1]) / DAY) === 1 ? run + 1 : 1
-    streak = Math.max(streak, run)
-  }
-
-  const allText = prompts.map(p => p.text).join('\n')
-  const wordCounts = new Map()
-  let totalWords = 0
-  for (const p of prompts) for (const w of words(p.text)) {
-    totalWords++
-    const k = w.replace(/[’']/g, '')
-    if (k.length < 3 || STOP.has(k)) continue
-    wordCounts.set(k, (wordCounts.get(k) || 0) + 1)
-  }
-  const mouth = {
-    swears: count(allText, SWEARS),
-    please: count(allText, PLEASE),
-    thanks: count(allText, THANKS),
-    ugly: count(allText, UGLY),
-    stillBroken: count(allText, STILL_BROKEN),
-    typos: countTypos(allText),
-    interrupts,
-    shouts: prompts.filter(p => /[A-Z]{4,}/.test(p.text) && p.text === p.text.toUpperCase() && /[A-Z]/.test(p.text)).length,
-    topWords: top(wordCounts, 5).map(([w, c]) => ({ word: w, count: c })),
-  }
-
-  const first = prompts[0]
-  const avgWords = totalWords / prompts.length
-  const status = claudeStatus({ prompts: prompts.length, nightShare: night / prompts.length, avgWords, projects: projectList })
-
+  const first = t.first
   const s = {
     year, name,
     since: new Date(first.t).toISOString(),
     until: new Date(prompts.at(-1).t).toISOString(),
-    minutes: time.minutes,
-    longestSessionMinutes: time.longestMinutes,
-    sessions: time.sessions,
-    prompts: prompts.length,
-    words: totalWords,
-    avgWords: Math.round(avgWords),
-    activeDays: days.size,
-    streak,
-    busiestDay: { date: new Date(by, bm, bd).toISOString(), label: dayLabel(new Date(by, bm, bd)), prompts: busiestCount },
-    firstPrompt: { t: new Date(first.t).toISOString(), day: dayLabel(new Date(first.t)), clock: clockLabel(new Date(first.t)), text: clip(first.text.replace(/\s+/g, ' ').trim(), 120), project: projectName(first.project) },
-    months, hours, peakHour,
-    nightShare: night / prompts.length,
-    projectsCount: projectList.length,
-    topProjects, topTools, topSkills, topModels,
-    toolCalls: tools.length,
+    minutes: t.minutes,
+    longestSessionMinutes: t.longestMinutes,
+    sessions: t.sessions,
+    prompts: t.prompts,
+    words: t.words,
+    avgWords: Math.round(t.words / t.prompts),
+    ...dayFacts(t.days),
+    firstPrompt: { t: new Date(first.t).toISOString(), day: dayLabel(new Date(first.t)), clock: clockLabel(new Date(first.t)), text: clip(first.text.replace(/\s+/g, ' ').trim(), 120), project: first.project },
+    ...hourFacts(t.hours),
+    ...projectFacts(t.projects, t.prompts),
+    topTools, topSkills,
     agentsSpawned: (toolMap.get('Agent') || 0) + (toolMap.get('Task') || 0),
-    outputTokens: models.reduce((n, m) => n + (m.out || 0), 0),
-    mouth, status,
+    mouth,
   }
-  s.book = bookTitle(s)
-  // per day counts, for merging other machines' totals. wrapped.mjs removes it before render
-  const pad = x => String(x).padStart(2, '0')
-  s._days = Object.fromEntries([...days].map(([k, n]) => { const [y, m, d] = k.split('-').map(Number); return [`${y}-${pad(m + 1)}-${pad(d)}`, n] }))
-  return s
+  s.status = claudeStatus({ prompts: s.prompts, nightShare: s.nightShare, avgWords: t.words / t.prompts, projects: projectList })
+  // per day and per project counts, for folding in other machines' totals. not enumerable, so they never reach the html
+  Object.defineProperty(s, '_days', { value: t.days, enumerable: false, configurable: true, writable: true })
+  Object.defineProperty(s, '_projects', { value: t.projects, enumerable: false, configurable: true, writable: true })
+  return deriveWork(s, { ...tallyWork(tools, usage, interrupts), wrong: t.wrong, wordsHist: t.wordsHist })
+}
+
+const parseDay = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) }
+
+// from a per day map ('YYYY-MM-DD': prompts): busiest day, longest run of days in a row, active days, months
+export function dayFacts(days) {
+  const entries = Object.entries(days)
+  const months = new Array(12).fill(0)
+  for (const [k, n] of entries) months[Number(k.slice(5, 7)) - 1] += n
+  const [bk, bn] = top(entries, 1)[0]
+  const stamps = entries.map(([k]) => parseDay(k).getTime()).sort((x, y) => x - y)
+  let streak = 1
+  let run = 1
+  for (let i = 1; i < stamps.length; i++) {
+    run = Math.round((stamps[i] - stamps[i - 1]) / DAY) === 1 ? run + 1 : 1
+    streak = Math.max(streak, run)
+  }
+  const d = parseDay(bk)
+  return { activeDays: entries.length, streak, busiestDay: { date: d.toISOString(), label: dayLabel(d), prompts: bn }, months }
+}
+
+export function hourFacts(hours) {
+  const total = hours.reduce((a, n) => a + n, 0) || 1
+  const night = [22, 23, 0, 1, 2, 3, 4].reduce((a, h) => a + hours[h], 0)
+  return { hours, nightShare: night / total }
+}
+
+export function projectFacts(projects, prompts) {
+  const list = top(Object.entries(projects), Infinity)
+  return { projectsCount: list.length, topProjects: list.slice(0, 5).map(([name, c], i) => ({ rank: i + 1, name, prompts: c, share: c / prompts })) }
 }
