@@ -36,7 +36,8 @@ export function firstClaudeCommit(login, year, run) {
     const c = hits.sort((a, b) => Date.parse(a.commit.committer.date) - Date.parse(b.commit.committer.date))[0]
     if (!c) return null
     const d = new Date(c.commit.committer.date)
-    return { date: c.commit.committer.date, label: `${MON[d.getMonth()]} ${d.getDate()}`, repo: c.repository.name, via: c.via }
+    // a repo's name leaves this function only when github says it is public. a missing flag counts as private
+    return { date: c.commit.committer.date, label: `${MON[d.getMonth()]} ${d.getDate()}`, repo: c.repository.isPrivate === false ? c.repository.name : null, via: c.via }
   } catch { return null }
 }
 
@@ -69,7 +70,8 @@ export function orgWork(login, year, run) {
   try { orgs = JSON.parse(run(['api', 'user/orgs', '--paginate', '--slurp'])).flat().map(o => o.login) } catch { return out }
   for (const org of orgs) {
     let repos = []
-    try { repos = JSON.parse(run(['api', `orgs/${org}/repos?per_page=100`, '--paginate', '--slurp'])).flat().filter(r => String(r.pushed_at) >= `${year}-01-01`) } catch { continue }
+    // a fork holds someone else's history, so its commits are not your org work
+    try { repos = JSON.parse(run(['api', `orgs/${org}/repos?per_page=100`, '--paginate', '--slurp'])).flat().filter(r => !r.fork && String(r.pushed_at) >= `${year}-01-01`) } catch { continue }
     const per = []
     for (const r of repos) {
       try {
@@ -107,6 +109,6 @@ export function summarizeGithub(j) {
     activeDays: days.filter(d => d.contributionCount > 0).length,
     best, streak, months,
     // private repo names stay out of the video
-    topRepos: c.commitContributionsByRepository.filter(r => !r.repository.isPrivate).map(r => ({ name: r.repository.name, commits: r.contributions.totalCount })),
+    topRepos: c.commitContributionsByRepository.filter(r => r.repository.isPrivate === false).map(r => ({ name: r.repository.name, commits: r.contributions.totalCount })),
   }
 }

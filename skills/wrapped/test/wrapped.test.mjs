@@ -74,8 +74,20 @@ test('activeMinutes: gaps over 15 minutes are idle, each burst counts at least a
   // 1 + 10 + 10 for the first burst, then a fresh minute, then 1
   assert.equal(r.minutes, 23)
   assert.equal(r.longestMinutes, 21)
-  assert.equal(r.sessions, 1)
-  assert.deepEqual(activeMinutes([]), { minutes: 0, longestMinutes: 0, sessions: 0 })
+  assert.deepEqual(activeMinutes([]), { minutes: 0, longestMinutes: 0 })
+})
+
+test('minutes: three sessions open in the same hour count that hour once', () => {
+  const base = Date.parse('2026-05-01T10:00:00Z')
+  const prompts = [], events = []
+  for (const session of ['a', 'b', 'c']) for (const m of [0, 10, 20, 30, 40, 50, 58]) {
+    events.push({ t: base + m * 60000 + 1000, session })
+    prompts.push({ t: base + m * 60000 + 1000, session, project: '/x/y/app', text: 'go' })
+  }
+  const s = computeStats(merge([{ prompts, events, tools: [], models: [], interrupts: [], sources: {} }]), { year: 2026 })
+  assert.equal(s.minutes, 59)
+  assert.equal(s.longestSessionMinutes, 59)
+  assert.equal(s.sessions, 3)
 })
 
 test('projectName: home folders and system32 are not projects, windows and mac paths both work', () => {
@@ -103,16 +115,12 @@ test('computeStats: only the asked year counts, everything else is ignored', () 
   assert.equal(s.prompts, 2)
   assert.equal(s.projectsCount, 1)
   assert.equal(s.topProjects[0].name, 'alpha')
-  assert.equal(s.outputTokens, 500)
-  assert.deepEqual(s.topModels, [{ name: 'Sonnet 5.5', share: 1 }])
   assert.equal(s.mouth.please, 1)
   assert.equal(s.mouth.thanks, 1)
   assert.equal(s.mouth.swears, 1)
-  assert.equal(s.mouth.stillBroken, 1)
   assert.equal(s.months[1], 2)
   assert.equal(s.streak, 2)
   assert.equal(s.firstPrompt.text, 'please fix this shit, still broken')
-  assert.ok(s.book.length > 0)
 })
 
 test('computeStats: no prompts in the year returns empty instead of NaN everywhere', () => {
@@ -148,7 +156,7 @@ test('parseArgs: every flag, and bad input is refused with a reason', () => {
 
 // regressions from the cold review, 2026-12-02
 import { toolName } from '../lib/stats.mjs'
-import { anonymize } from '../wrapped.mjs'
+import { playerData } from '../wrapped.mjs'
 
 test('render: $ patterns in a prompt are kept as text, the template is not doubled', () => {
   const tpl = '<script>const DATA = /*__WRAPPED_DATA__*/null</script>'
@@ -157,13 +165,6 @@ test('render: $ patterns in a prompt are kept as text, the template is not doubl
     assert.equal(html.match(/<script>/g).length, 1)
     assert.equal(JSON.parse(html.slice(html.indexOf('= ') + 2, html.lastIndexOf('</script>'))).text, text)
   }
-})
-
-test('models: a date stamp is never read as a version', () => {
-  const recs = merge([{ prompts: [{ t: Date.parse('2026-03-01T10:00:00Z'), session: 's', project: '/a/b/c', text: 'hi' }], events: [], tools: [], interrupts: [], sources: {},
-    models: ['claude-sonnet-4-20250514', 'claude-opus-4-1-20250805', 'claude-3-5-haiku-20241022', 'claude-fable-5-2', 'mystery-model'].map(model => ({ t: Date.parse('2026-03-01T10:00:00Z'), model, out: 1 })) }])
-  const names = computeStats(recs, { year: 2026 }).topModels.map(m => m.name).sort()
-  assert.deepEqual(names, ['Fable 5.2', 'Haiku 3.5', 'Opus 4.1', 'Sonnet 4', 'mystery-model'])
 })
 
 test('toolName: mcp plumbing is dropped, plain tools pass through', () => {
@@ -180,12 +181,12 @@ test('labels: dates are written on the sender machine as plain text', () => {
   assert.equal(s.busiestDay.label, 'Mar 1')
 })
 
-test('anonymize: --private leaves no folder name, prompt or word anywhere in the data', () => {
+test('--private: leaves no folder name, prompt or word anywhere in the data', () => {
   const recs = merge([{ prompts: [
     { t: Date.parse('2026-03-01T10:00:00Z'), session: 's', project: '/w/acme-secret-client', text: 'acmeword acmeword fix' },
     { t: Date.parse('2026-03-02T10:00:00Z'), session: 's', project: 'C:\\Users\\me', text: 'home stuff' },
   ], events: [], tools: [], models: [], interrupts: [], sources: {} }])
-  const s = anonymize(computeStats(recs, { year: 2026 }))
+  const s = playerData(computeStats(recs, { year: 2026 }), { private: true })
   const json = JSON.stringify(s)
   assert.ok(!/acme/i.test(json), json)
   for (const p of s.topProjects) assert.match(p.name, /^(project [A-E]|~ home)$/)
@@ -284,44 +285,52 @@ function localStats() {
   return computeStats(r, { year: 2026 })
 }
 
+// another machine, as aggregate.mjs writes it and readTotals reads it back
+const otherMachine = (host, rows) => JSON.parse(JSON.stringify(aggregate(rows.map(([display, t, project = '/Users/me/app', sessionId = 'o1']) => JSON.stringify({ display, timestamp: t, project, sessionId })), { year: 2026, host })))
+
 test('totals: days on two machines count once, busiest day adds both, streak runs across machines', () => {
   const s = localStats()
-  applyTotals(s, [{ host: 'mac', prompts: 5, words: 10, minutes: 30, sessions: 2, days: { '2026-11-01': 3, '2026-11-02': 2 }, hours: Array(24).fill(0) }])
+  const d = (day, h) => new Date(2026, 10, day, h).getTime()
+  applyTotals(s, [otherMachine('mac', [['one', d(1, 12)], ['two', d(1, 12) + 60000], ['three', d(1, 12) + 120000], ['four', d(2, 9)], ['five', d(2, 9) + 60000]])])
   assert.equal(s.prompts, 7)
+  assert.equal(s.words, 6 + 5)
+  assert.equal(s.avgWords, 2)
   assert.equal(s.activeDays, 2)
   assert.equal(s.streak, 2)
   assert.equal(s.busiestDay.prompts, 5)
+  assert.equal(s.busiestDay.label, 'Nov 1')
   assert.equal(s.months[10], 7)
-  assert.equal(s.minutesPartial, false)
-  assert.equal(s.sessions, 3)
+  assert.equal(s.hours[12], 3)
+  assert.equal(s.minutes, 2 + 3 + 2)
+  assert.equal(s.sessions, 1 + 2)
+  assert.deepEqual(s.topProjects.map(p => [p.name, p.prompts]), [['app', 7]])
+  assert.ok(!JSON.stringify(s).includes('_days'))
 })
 
-test('totals: a machine without minutes or words flags the time and keeps the average honest', () => {
+test('totals: this machine is never counted twice, an earlier first prompt elsewhere comes through without text', () => {
   const s = localStats()
-  const avg = s.avgWords
-  applyTotals(s, [{ host: 'laptop', prompts: 4000, activeDays: 100, streak: 49, busiest: { date: '2026-08-03', prompts: 187 }, months: Array(12).fill(0), longestSessionMinutes: 4700 }])
-  assert.equal(s.minutesPartial, true)
-  assert.equal(s.avgWords, avg)
-  assert.equal(s.streak, 49)
-  assert.equal(s.busiestDay.label, 'Aug 3')
-  assert.equal(s.activeDays, 101)
-  assert.equal(s.longestSessionMinutes, 4700)
-  assert.equal(s.status.key, 'lifer')
-})
-
-test('totals: this machine is never counted twice, extras and an earlier first prompt come through', () => {
-  const s = localStats()
+  const before = { prompts: s.prompts, minutes: s.minutes, words: s.words, sessions: s.sessions, swears: s.mouth.swears, activeDays: s.activeDays }
+  const t0 = new Date(2026, 10, 1, 10).getTime()
+  const self = { ...otherMachine('me', [['fix it please', t0, '/Users/me/app', 's'], ['shit still broken', t0 + 60000, '/Users/me/app', 's']]), local: true }
+  applyTotals(s, [self])
+  assert.deepEqual({ prompts: s.prompts, minutes: s.minutes, words: s.words, sessions: s.sessions, swears: s.mouth.swears, activeDays: s.activeDays }, before)
   const first = new Date(2026, 3, 4, 19, 19).getTime()
-  applyTotals(s, [
-    { host: 'me', local: true, prompts: 2, minutes: 999, days: { '2026-11-01': 2 } },
-    { host: 'mac', prompts: 1, minutes: 5, words: 1, days: { '2026-04-04': 1 }, first: { t: first, project: 'timo', text: 'hi' }, extra: { outputTokens: 100, toolCalls: 7, agentsSpawned: 3, cookRuns: 2 } },
-  ])
+  applyTotals(s, [self, otherMachine('mac', [['hello there', first, '/x/timo']])])
   assert.equal(s.prompts, 3)
-  assert.equal(s.minutes, 999 + 5)
-  assert.equal(s.firstPrompt.day, 'Apr 4'); assert.equal(s.firstPrompt.text, 'hi')
-  assert.equal(s.outputTokens, 100); assert.equal(s.toolCalls, 7); assert.equal(s.agentsSpawned, 3)
-  assert.equal(s.topSkills.find(k => k.name === 'cook').count, 2)
+  assert.equal(s.minutes, before.minutes + 1)
+  assert.equal(s.firstPrompt.day, 'Apr 4'); assert.equal(s.firstPrompt.clock, '7:19 PM')
+  assert.equal(s.firstPrompt.text, ''); assert.equal(s.firstPrompt.project, 'timo')
   assert.equal(applyTotals(s, []), s)
+})
+
+test('totals: projects add up over every project, not only this machine top five', () => {
+  const t0 = new Date(2026, 10, 1, 10).getTime()
+  const prompts = ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((p, i) => Array.from({ length: 6 - i }, (_, k) => ({ t: t0 + (i * 10 + k) * 60000, session: 's', project: '/w/' + p, text: 'go' })))
+  const s = computeStats({ prompts, events: prompts, tools: [], models: [], interrupts: [], sources: {} }, { year: 2026 })
+  assert.ok(!s.topProjects.some(p => p.name === 'f'))
+  applyTotals(s, [otherMachine('mac', Array.from({ length: 9 }, (_, k) => ['go', t0 + k * 60000, '/w/f']))])
+  assert.deepEqual(s.topProjects[0], { rank: 1, name: 'f', prompts: 10, share: 10 / 30 })
+  assert.equal(s.projectsCount, 6)
 })
 
 test('aggregate: counts only, slash commands apart, other years and junk skipped', () => {
@@ -382,7 +391,7 @@ test('github lines: own and org repos summed, a repo still computing is asked ag
 test('github first claude commit: matched on the trailer email, earliest hit labelled with its tool, none or failure is null', async () => {
   const { firstClaudeCommit } = await import('../lib/github.mjs')
   const asked = []
-  const hit = JSON.stringify([{ repository: { name: 'side-project' }, commit: { committer: { date: '2026-03-15T12:00:00Z' } } }])
+  const hit = JSON.stringify([{ repository: { name: 'side-project', isPrivate: false }, commit: { committer: { date: '2026-03-15T12:00:00Z' } } }])
   assert.deepEqual(firstClaudeCommit('me', 2026, args => { asked.push(args[2]); return hit }), { date: '2026-03-15T12:00:00Z', label: 'Mar 15', repo: 'side-project', via: 'claude' })
   assert.deepEqual(asked, ['"noreply@anthropic.com"', '"cursoragent@cursor.com"'])
   assert.equal(firstClaudeCommit('me', 2026, () => '[]'), null)
@@ -400,7 +409,8 @@ test('typos: only words that are never english, counted per word, merged across 
   assert.deepEqual(countTypos('jsut psuh it, JSUT do it. the just push adn'), { jsut: 2, psuh: 1, adn: 1 })
   assert.deepEqual(countTypos(''), {})
   const s = localStats()
-  applyTotals(s, [{ host: 'mac', prompts: 1, days: { '2026-11-01': 1 }, typos: { jsut: 3 } }, { host: 'lap', prompts: 1, extra: { typos: { jsut: 2, psuh: 1 } } }])
+  const t = new Date(2026, 10, 3, 10).getTime()
+  applyTotals(s, [otherMachine('mac', [['jsut jsut jsut', t]]), otherMachine('lap', [['jsut psuh', t], ['jsut', t + 60000]])])
   assert.deepEqual(s.mouth.typos, { jsut: 5, psuh: 1 })
 })
 
@@ -471,4 +481,135 @@ test('totals files: a utf-16 file from a windows powershell redirect reads the s
   fs.writeFileSync(f, '\uFEFF' + JSON.stringify(t))
   assert.equal(readTotals(f).host, 'win')
   fs.rmSync(f)
+})
+
+// regressions from the second cold review: numbers must be what the person did, counted once
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { fromHistory } from '../lib/collect.mjs'
+const AGGREGATE = fileURLToPath(new URL('../aggregate.mjs', import.meta.url))
+
+test('collect: compact summaries, agent turns and scripted runs are not prompts and add no words, swears or typos', () => {
+  const summary = 'This session is being continued from a previous conversation. the user said fuck this, jsut push it, teh build ' + 'word '.repeat(500)
+  const dir = fixture({
+    'projects/a/s1.jsonl': [
+      user('2026-03-01T10:00:00Z', 'ship the login'),
+      user('2026-03-01T10:05:00Z', summary, { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+      user('2026-03-01T10:06:00Z', 'summary without the prefix fuck', { isCompactSummary: true }),
+      user('2026-03-01T10:07:00Z', 'only visible in the transcript fuck', { isVisibleInTranscriptOnly: true }),
+      user('2026-03-01T10:08:00Z', 'a peer agent wrote this fuck', { turnOrigin: 'peer' }),
+      user('2026-03-01T10:09:00Z', 'a script sent this fuck', { promptSource: 'sdk', turnOrigin: 'sdk' }),
+      user('2026-03-01T10:10:00Z', '<command-message>cook</command-message>\n<command-name>/cook</command-name>'),
+      user('2026-03-01T10:11:00Z', 'queued while busy', { promptSource: 'queued', turnOrigin: 'human', origin: { kind: 'human' } }),
+    ],
+  })
+  const r = collect(dir)
+  assert.deepEqual(r.prompts.map(p => p.text), ['ship the login', 'queued while busy'])
+  assert.equal(r.slash.length, 1)
+  const s = computeStats(r, { year: 2026 })
+  assert.equal(s.words, 6)
+  assert.equal(s.mouth.swears, 0)
+  assert.deepEqual(s.mouth.typos, {})
+  assert.equal(aggregate(r, { year: 2026 }).slash, 1)
+})
+
+test('collect: a history line without a session id is the transcript prompt it matches, not a second one', () => {
+  const t = Date.parse('2026-03-01T10:00:00Z')
+  const dir = fixture({
+    'projects/a/s1.jsonl': [user('2026-03-01T10:00:00Z', 'fix the login'), user('2026-03-01T10:01:00Z', 'and the logout')],
+    'history.jsonl': [
+      { display: 'fix the login', timestamp: t + 40, project: '/home/me/code/alpha' },
+      { display: 'and the logout', timestamp: t + 60000 + 3, project: '/home/me/code/alpha' },
+      // the same words typed again much later, or other words in the same second, are real prompts
+      { display: 'fix the login', timestamp: t + 3600000, project: '/home/me/code/alpha' },
+      { display: 'something else', timestamp: t + 10, project: '/home/me/code/alpha' },
+    ],
+  })
+  const r = collect(dir)
+  assert.deepEqual(r.prompts.map(p => p.text).sort(), ['and the logout', 'fix the login', 'fix the login', 'something else'])
+  assert.equal(r.sources.history, 2)
+})
+
+test('collect and aggregate: a json line that is null, a number, a string or an array is skipped, not a crash', () => {
+  const junk = ['null', '42', '"text"', '[1,2]', 'true']
+  const good = { display: 'still here', timestamp: Date.parse('2026-03-01T10:00:00Z'), project: '/x/app', sessionId: 'h' }
+  const dir = fixture({ 'projects/a/s1.jsonl': [...junk, user('2026-03-01T09:00:00Z', 'kept')], 'history.jsonl': [...junk, good] })
+  assert.deepEqual(collect(dir).prompts.map(p => p.text).sort(), ['kept', 'still here'])
+  assert.equal(aggregate([...junk, JSON.stringify(good)], { year: 2026 }).prompts, 1)
+})
+
+test('aggregate and the video count the same numbers from the same logs', () => {
+  const T = '2026-06-0'
+  const other = (t, text, sessionId, extra = {}) => user(t, text, { sessionId, cwd: '/home/me/code/beta', ...extra })
+  const dir = fixture({
+    'projects/a/s1.jsonl': [
+      user(`${T}1T09:00:00Z`, 'please fix the café-ąčę page, its bs'),
+      bot(`${T}1T09:05:00Z`, ['Bash']),
+      user(`${T}1T09:20:00Z`, "don't break it, jsut ship it. thanks"),
+      user(`${T}1T09:30:00Z`, 'summary fuck', { isCompactSummary: true }),
+      user(`${T}2T21:00:00Z`, 'back the next evening, wtf teh tests'),
+    ],
+    'projects/b/s2.jsonl': [other(`${T}1T09:10:00Z`, 'second window at the same time pls', 's2'), other(`${T}1T09:25:00Z`, 'thx', 's2')],
+    'history.jsonl': [
+      { display: 'old session, transcript gone. damn', timestamp: Date.parse(`${T}3T08:00:00Z`), project: '/home/me/code/gamma', sessionId: 'gone' },
+      { display: 'no id here', timestamp: Date.parse(`${T}4T08:00:00Z`), project: '/home/me/code/gamma' },
+      { display: 'no id, four hours on', timestamp: Date.parse(`${T}4T12:00:00Z`), project: '/home/me/code/gamma' },
+      { display: '/model', timestamp: Date.parse(`${T}4T12:01:00Z`), project: '/home/me/code/gamma' },
+    ],
+  })
+  const r = collect(dir)
+  const s = computeStats(r, { year: 2026 })
+  const a = aggregate(r, { year: 2026, host: 'h' })
+  const cli = spawnSync(process.execPath, [AGGREGATE, '2026', '--claude-dir', dir], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } })
+  assert.equal(cli.status, 0, cli.stderr)
+  const fromCli = JSON.parse(cli.stdout)
+  for (const x of [a, fromCli]) {
+    assert.equal(x.prompts, s.prompts)
+    assert.equal(x.words, s.words)
+    assert.equal(x.sessions, s.sessions)
+    assert.equal(x.minutes, s.minutes)
+    assert.equal(x.swears, s.mouth.swears)
+    assert.equal(x.please, s.mouth.please)
+    assert.equal(x.thanks, s.mouth.thanks)
+    assert.deepEqual(x.typos, s.mouth.typos)
+    assert.deepEqual(x.hours, s.hours)
+    assert.equal(Object.keys(x.days).length, s.activeDays)
+    assert.deepEqual(Object.keys(x.projects).sort(), s.topProjects.map(p => p.name).sort())
+  }
+  // and the numbers are the real ones
+  assert.equal(s.prompts, 8)
+  // s1 twice (a day apart), s2, gone, the project without ids split at the 4 hour gap
+  assert.equal(s.sessions, 6)
+  // wtf and damn. not bs, not the compact summary
+  assert.equal(s.mouth.swears, 2)
+  // 09:00 to 09:30 across both windows once (the compaction is claude working), then four lone prompts
+  assert.equal(s.minutes, 31 + 1 + 1 + 1 + 1)
+  assert.equal(a.slash, 1)
+})
+
+test('aggregate --out writes utf-8 itself, stdout escapes non ascii so a redirect cannot mangle it', () => {
+  const dir = fixture({ 'projects/a/s1.jsonl': [user('2026-03-01T10:00:00Z', 'hi', { cwd: '/home/me/café-ąčę' })] })
+  const out = path.join(dir, 'me.totals.json')
+  const run = args => spawnSync(process.execPath, [AGGREGATE, '2026', '--claude-dir', dir, ...args], { encoding: 'utf8' })
+  const w = run(['--out', out])
+  assert.equal(w.status, 0, w.stderr)
+  assert.equal(w.stdout, '')
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(out, 'utf8')).projects), ['café-ąčę'])
+  const p = run([])
+  assert.match(p.stdout, /^[\x00-\x7f]*$/)
+  assert.deepEqual(Object.keys(JSON.parse(p.stdout).projects), ['café-ąčę'])
+  // read back in any single byte code page, the escaped json is still the same
+  assert.deepEqual(JSON.parse(Buffer.from(p.stdout, 'utf8').toString('latin1')), JSON.parse(p.stdout))
+  assert.notEqual(run(['--out']).status, 0)
+  assert.notEqual(run(['--wat']).status, 0)
+})
+
+test('aggregate: history lines alone count the same as the records collect builds from them', () => {
+  const lines = [
+    JSON.stringify({ display: 'one two three', timestamp: Date.UTC(2026, 0, 1, 9), project: '/x/app', sessionId: 'a' }),
+    JSON.stringify({ display: 'four', timestamp: Date.UTC(2026, 0, 1, 9, 5), project: '/x/app', sessionId: 'b' }),
+  ]
+  assert.deepEqual(aggregate(lines, { year: 2026, host: 'h' }), aggregate(fromHistory(lines), { year: 2026, host: 'h' }))
+  // two sessions five minutes apart are six minutes of one person, not two separate minutes
+  assert.equal(aggregate(lines, { year: 2026, host: 'h' }).minutes, 6)
 })

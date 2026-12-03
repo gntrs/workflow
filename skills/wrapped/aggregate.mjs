@@ -1,59 +1,55 @@
 #!/usr/bin/env node
-// counts only, no prompt text. run on each machine, send the json to the main one, drop it in .claude/devices/.
-//   node aggregate.mjs [year] > <machine>.totals.json
-// self-contained on purpose: it can be pasted onto a machine that does not have this repo.
+// counts only, no prompt text. run it on each other machine, carry the file to the main one and add it there
+// with `node wrapped.mjs --totals <file>`.
+//   node aggregate.mjs [year] --out <machine>.totals.json
+// --out writes utf-8 itself. without it the json goes to stdout, every non ascii character escaped, so even a
+// windows powershell `>` redirect keeps it intact. it counts with the same code as wrapped.mjs (lib/), so a
+// machine's numbers are the same whichever of the two read them.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { collect, fromHistory } from './lib/collect.mjs'
+import { inYearOf, tally } from './lib/stats.mjs'
 
-const IDLE = 15 * 60 * 1000
-const year = Number(process.argv[2]) || new Date().getFullYear()
-const file = path.join(process.env.CLAUDE_DIR || path.join(os.homedir(), '.claude'), 'history.jsonl')
-const day = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-const n = (s, re) => (s.match(re) || []).length
-const TYPOS = new Set(['jsut', 'psuh', 'teh', 'taht', 'thta', 'adn', 'waht', 'wiht', 'hte', 'becasue', 'becuase', 'soemthing', 'somehting', 'udpate', 'cahnge', 'evne', 'ecven', 'clsoe', 'tahn', 'yuo', 'fo', 'thsi', 'thier', 'recieve', 'seperate', 'definately', 'wierd', 'tomorow', 'untill'])
+// records from collect(), or the raw lines of a history.jsonl
+export function aggregate(input, { year = new Date().getFullYear(), host = os.hostname() } = {}) {
+  const records = Array.isArray(input) ? fromHistory(input) : input
+  const inYear = inYearOf(year)
+  const prompts = records.prompts.filter(inYear)
+  const t = tally(prompts, records.events.filter(inYear))
+  return {
+    kind: 'totals', v: 2, host, year,
+    prompts: t.prompts, slash: (records.slash || []).filter(inYear).length, words: t.words,
+    days: t.days, hours: t.hours, projects: t.projects, sessions: t.sessions, minutes: t.minutes,
+    swears: t.swears, please: t.please, thanks: t.thanks, typos: t.typos,
+    first: t.first && { t: t.first.t, project: t.first.project },
+  }
+}
 
-export function aggregate(lines, { year, host = os.hostname() } = {}) {
-  const out = { kind: 'totals', v: 1, host, year, prompts: 0, slash: 0, words: 0, days: {}, hours: Array(24).fill(0), projects: {}, sessions: 0, minutes: 0, swears: 0, please: 0, thanks: 0, typos: {}, first: null }
-  const bySession = new Map()
-  for (const line of lines) {
-    let o; try { o = JSON.parse(line) } catch { continue }
-    const t = Number(o.timestamp), text = typeof o.display === 'string' ? o.display : ''
-    if (!Number.isFinite(t) || new Date(t).getFullYear() !== year || !text.trim()) continue
-    if (text.startsWith('/')) { out.slash++; continue }
-    out.prompts++
-    out.words += (text.match(/\S+/g) || []).length
-    out.days[day(t)] = (out.days[day(t)] || 0) + 1
-    out.hours[new Date(t).getHours()]++
-    const proj = String(o.project || '').split(/[\\/]+/).filter(Boolean)
-    const pname = proj.length <= 3 && /^(users|home)$/i.test(proj.at(-2) || '') || /^system32$/i.test(proj.at(-1) || '') || !proj.length ? '~ home' : proj.at(-1)
-    out.projects[pname] = (out.projects[pname] || 0) + 1
-    out.swears += n(text, /\b(fuck\w*|shit\w*|bullshit|wtf|damn\w*|crap)\b/gi)
-    out.please += n(text, /\b(please|pls|plz)\b/gi)
-    out.thanks += n(text, /\b(thanks|thank you|thx|ty)\b/gi)
-    // the same typo list as lib/stats.mjs, copied so this file runs on its own
-    for (const w of text.toLowerCase().match(/[a-z]+/g) || []) if (TYPOS.has(w)) out.typos[w] = (out.typos[w] || 0) + 1
-    if (!out.first || t < out.first.t) out.first = { t, project: pname }
-    const key = o.sessionId || `${o.project}`
-    if (!bySession.has(key)) bySession.set(key, [])
-    bySession.get(key).push(t)
+// json with every character past ascii written as \uXXXX, so no code page can mangle it
+export const asciiJson = o => JSON.stringify(o).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+
+export function parseArgs(argv) {
+  const a = { year: new Date().getFullYear(), out: '', claudeDir: process.env.CLAUDE_DIR || path.join(os.homedir(), '.claude') }
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i]
+    const v = () => { const x = argv[++i]; if (x == null || x.startsWith('--')) throw new Error(`${k} needs a value`); return x }
+    if (k === '--out') a.out = v()
+    else if (k === '--claude-dir') a.claudeDir = v()
+    else if (/^\d{4}$/.test(k)) a.year = Number(k)
+    else throw new Error(`unknown option ${k}. usage: node aggregate.mjs [year] [--out file] [--claude-dir dir]`)
   }
-  // active time: inside a session, gaps up to 15 minutes count, plus a minute per burst
-  for (const ts of bySession.values()) {
-    ts.sort((a, b) => a - b)
-    let ms = 60000
-    for (let i = 1; i < ts.length; i++) { const g = ts[i] - ts[i - 1]; ms += g <= IDLE ? g : 60000 }
-    out.minutes += ms / 60000
-    // a session without an id is a whole project, split it where you walked away for 3 hours
-    out.sessions += 1 + ts.slice(1).filter((t, i) => t - ts[i] > 3 * 3600000).length
-  }
-  out.minutes = Math.round(out.minutes)
-  return out
+  return a
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  let text = ''
-  try { text = fs.readFileSync(file, 'utf8') } catch { console.error(`no ${file}`); process.exit(1) }
-  process.stdout.write(JSON.stringify(aggregate(text.split('\n'), { year })) + '\n')
+  let a
+  try { a = parseArgs(process.argv.slice(2)) } catch (e) { console.error(e.message); process.exit(2) }
+  if (!fs.existsSync(a.claudeDir)) { console.error(`no claude folder at ${a.claudeDir}`); process.exit(1) }
+  const json = asciiJson(aggregate(collect(a.claudeDir), { year: a.year })) + '\n'
+  if (a.out) {
+    fs.writeFileSync(a.out, json, 'utf8')
+    console.error(`wrote ${path.resolve(a.out)}. counts only, no prompt text. add it on your main machine with --totals`)
+  } else process.stdout.write(json)
 }

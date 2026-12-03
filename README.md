@@ -194,6 +194,7 @@ say yes in setup and you get `~/vault`, an obsidian folder where every repo keep
 - [glisse](https://github.com/0kzh/glisse) (mit) is the liquid glass the design skill uses when you ask for it. never installed on its own.
 - the slow cook follows dex horthy's talk "no vibes allowed": the context window is the lever, so progress goes into files.
 - `/wrapped` uses [allo](https://allo.joshpuckett.me/) (sil open font license), loaded from jsdelivr, and three blank meme templates from imgflip. a fan project, not made by or tied to anthropic or spotify.
+- the meme images, here and in `skills/wrapped/assets/`, belong to their owners and are not covered by the mit license.
 - the font is [figtree](https://github.com/erikdkennedy/figtree) (sil open font license, [assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 
 ## license

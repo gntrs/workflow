@@ -2,6 +2,16 @@
 
 newest first. the installer prints the version it had and the one it wrote.
 
+## unreleased
+
+`/wrapped` numbers, after a full review against real logs:
+
+- **no inflated counts.** compact summaries and other text you did not type no longer count as prompts (they had tripled words and inflated swears and typos). minutes are one timeline per machine, so parallel sessions no longer stack. a history line without a session id is matched to its transcript instead of counted twice. every shown number rounds down.
+- **each machine counts once.** the same machine through `--merge`, `--device` and `--totals` is refused, matched by its first prompt of the year, not only its hostname. totals files from 1.3.0 (minutes summed per session) and files for another year are refused: run `aggregate.mjs` again.
+- **nothing private in the html.** the player gets an allowlist of the fields it shows. your login, private repo names (a missing private flag counts as private), prompt text and paths never land in the file. `--top` keeps names you did not pin out of every scene and the share text. org forks no longer count.
+- **windows.** `aggregate.mjs --out <file>` writes utf-8 itself, the html opens without a shell (paths with `&` work), long names fit the frame.
+- one font, dead code gone, 65 tests.
+
 ## 1.3.0
 
 - **`/wrapped`, your year with claude as a video.** a 100 second vertical story, spotify wrapped style, that claude narrates over a soundtrack synthesized from your own data, saved as an mp4. every number comes from your own logs or your own github: other machines send counts through `aggregate.mjs`, a file that is not its output is refused, and nothing is ever rounded up. `--github` adds your contributions, your org and its logo, your first commit co-authored by claude or cursor, and lines added as novels. node only, 34 tests in `skills/wrapped/test/`.

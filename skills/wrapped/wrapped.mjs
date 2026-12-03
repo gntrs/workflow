@@ -9,7 +9,8 @@ import { execFile } from 'node:child_process'
 import { collect, collectClaudeAi, merge } from './lib/collect.mjs'
 import { githubYear } from './lib/github.mjs'
 import { applyTotals } from './lib/totals.mjs'
-import { computeStats, TYPOS } from './lib/stats.mjs'
+import { computeStats, dayKey, TYPOS } from './lib/stats.mjs'
+import { aggregate } from './aggregate.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -18,7 +19,7 @@ const HELP = `claude wrapped
   node wrapped.mjs                      your story for this year, opens in the browser
   node wrapped.mjs --name yourname      put your name in the group chat line
   node wrapped.mjs --year 2026          pick the year
-  node wrapped.mjs --private            hide your first prompt and your top words
+  node wrapped.mjs --private            folder, repo and org names become "project A", "your org"
   node wrapped.mjs --export other.json  save this machine's records (prompt text included), to merge on your main one
   node wrapped.mjs --merge other.json   add another machine's records (repeatable)
   node wrapped.mjs --totals x.json      add another machine's counts from aggregate.mjs, no prompt text (repeatable)
@@ -26,7 +27,7 @@ const HELP = `claude wrapped
   node wrapped.mjs --device <dir>       add another machine's .claude folder (repeatable)
   node wrapped.mjs --claude-ai <zip>    add your claude.ai export: phone, web, desktop chats (repeatable)
   node wrapped.mjs --github             add your github year (needs the gh cli, logged in)
-  node wrapped.mjs --top "a,b,c"        the projects the closing card names, the rest of five show as stars
+  node wrapped.mjs --top "a,b,c"        the only project or org names the video shows, the rest show as stars
   node wrapped.mjs --out <file>         where the html goes (default ./claude-wrapped-<year>.html)
   node wrapped.mjs --no-open            do not open the browser
 `
@@ -77,42 +78,113 @@ export function loadAssets(dir) {
   return out
 }
 
-// --private: no prompt text, no words, no folder names. client folders stay out of group chats.
-export function anonymize(stats) {
-  const alias = new Map(stats.topProjects.map((p, i) => [p.name, p.name === '~ home' ? p.name : `project ${'ABCDE'[i]}`]))
-  for (const p of stats.topProjects) p.name = alias.get(p.name)
-  stats.firstPrompt.text = ''
-  stats.firstPrompt.project = alias.get(stats.firstPrompt.project) || 'a project'
-  stats.mouth.topWords = []
-  // the status line and the book title can quote a folder name too, swap every one of them
-  const swap = s => [...alias].reduce((t, [from, to]) => t.split(from).join(to), s)
-  stats.status.line = swap(stats.status.line)
-  stats.book = swap(stats.book)
-  // github: the org, its logo, repo names and the first commit's repo stay out too
-  const gh = stats.github
-  if (gh) {
-    gh.orgs = (gh.orgs || []).map((o, i) => ({ ...o, name: i ? 'another org' : 'your org', avatar: null, repos: o.repos.map((r, j) => ({ ...r, name: `repo ${j + 1}` })) }))
-    gh.topRepos = []
-    if (gh.firstClaudeCommit) gh.firstClaudeCommit.repo = 'a project'
+// the player gets exactly the fields template.html reads and nothing more: no login, no repo names, no prompt text,
+// no words, no paths. a field the template starts reading has to be added here, on purpose.
+// --private is one pass on top: folder names become "project A", the org "your org", pinned names stars
+const num = n => (Number.isFinite(n) ? n : 0)
+const bare = n => String(n).replace(/^the(?=[a-z])/i, '').toLowerCase()
+export function playerData(s, { private: priv = false } = {}) {
+  // --top: a name that was not pinned never reaches the file. an empty pin list still hides every name
+  const pinned = Array.isArray(s.pinned) ? s.pinned.map(String) : null
+  const shown = n => !pinned || pinned.some(p => p.toLowerCase() === String(n).toLowerCase() || bare(p) === bare(n))
+  const gh = s.github, org = gh?.orgs?.[0], fc = gh?.firstClaudeCommit
+  const orgRepos = new Set((org?.repos || []).map(r => r.name))
+  const projects = (s.topProjects || []).filter(p => shown(p.name)).map((p, i) => ({
+    name: priv && p.name !== '~ home' ? `project ${'ABCDE'[i]}` : String(p.name), prompts: num(p.prompts), share: num(p.share), inOrg: orgRepos.has(p.name),
+  }))
+  return {
+    year: s.year, name: s.name || '',
+    prompts: num(s.prompts), minutes: num(s.minutes),
+    streak: num(s.streak), activeDays: num(s.activeDays), busiestDay: { label: String(s.busiestDay?.label || ''), prompts: num(s.busiestDay?.prompts) },
+    hours: (s.hours || []).map(num), months: (s.months || []).map(num),
+    // how many names the closing card can hold: real projects (not the home folder) and the org, five at most
+    projectSlots: Math.min(5, Object.keys(s._projects || {}).concat((s.topProjects || []).map(p => p.name)).filter((n, i, a) => n !== '~ home' && a.indexOf(n) === i).length + (org && org.commits >= 100 ? 1 : 0)),
+    topProjects: projects,
+    topTools: (s.topTools || []).map(t => ({ name: String(t.name), count: num(t.count) })),
+    // only the cook count is read, so other skill names stay out
+    topSkills: (s.topSkills || []).filter(k => k.name === 'cook').map(k => ({ name: 'cook', count: num(k.count) })),
+    mouth: { swears: num(s.mouth?.swears), typos: Object.fromEntries(Object.entries(s.mouth?.typos || {}).filter(([w]) => TYPOS.includes(w)).map(([w, n]) => [w, num(n)])) },
+    agentsSpawned: num(s.agentsSpawned),
+    status: { name: String(s.status?.name || '') },
+    pinned: pinned && (priv ? pinned.map(() => '★★★★★') : pinned),
+    github: gh ? {
+      total: num(gh.total), commits: num(gh.commits), privateCount: num(gh.privateCount), reposCreated: num(gh.reposCreated), linesAdded: num(gh.linesAdded),
+      firstClaudeCommit: fc ? { label: String(fc.label), via: fc.via === 'cursor' ? 'cursor' : 'claude', repo: fc.repo && !priv ? String(fc.repo) : null } : null,
+      orgs: org ? [{ name: shown(org.name) ? (priv ? 'your org' : String(org.name)) : null, commits: num(org.commits), repoCount: (org.repos || []).length }] : [],
+    } : null,
   }
-  if (stats.pinned) stats.pinned = stats.pinned.map(() => '★★★★★')
-  return stats
 }
 
-// every other machine once: the same host twice would count its year twice
-export function loadTotals(files) {
-  const seen = new Set()
-  return files.map(f => {
-    const t = readTotals(f)
-    if (seen.has(t.host)) throw new Error(`${f}: a second totals file from ${t.host}, each machine counts once`)
-    seen.add(t.host)
-    return { ...t, name: path.basename(f).replace(/(\.totals)?\.json$/, ''), local: t.host === os.hostname() }
+// --top names that are not a real project or your org would put a made up name on the card, so they are dropped
+export function resolvePinned(top, stats) {
+  const real = [...new Set([...Object.keys(stats._projects || {}), ...(stats.topProjects || []).map(p => p.name)])]
+  const org = stats.github?.orgs?.[0]?.name
+  const kept = [], unknown = []
+  for (const n of top) {
+    const hit = real.find(p => p.toLowerCase() === n.toLowerCase()) || (org && bare(org) === bare(n) ? org : null)
+    if (hit && !kept.includes(hit)) kept.push(hit); else if (!hit) unknown.push(n)
+  }
+  return { kept, unknown }
+}
+
+// a totals file read and checked, for this year, each machine once
+const near = (a, b) => a != null && b != null && Math.abs(a - b) <= 60000
+export function loadTotals(files, year) {
+  return files.map(f => readTotals(f)).map((t, i, all) => {
+    const f = files[i]
+    if (year != null && t.year !== year) throw new Error(`${f}: counts ${t.year}, this run is ${year}. run \`node aggregate.mjs ${year}\` on that machine`)
+    const twin = all.findIndex((x, j) => j < i && x.host === t.host && (near(x.first?.t, t.first?.t) || (!x.first && !t.first)))
+    if (twin >= 0) throw new Error(`${f}: a second totals file from ${t.host}, each machine counts once`)
+    return { ...t, file: f, name: path.basename(f).replace(/(\.totals)?\.json$/, '') }
   })
 }
 
-function openFile(file) {
-  const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', file]] : process.platform === 'darwin' ? ['open', [file]] : ['xdg-open', [file]]
-  execFile(cmd[0], cmd[1], () => {})
+// no shell on any platform: cmd /c start would cut a path at & and expand %VAR%. explorer takes the path as is
+export function openFile(file, platform = process.platform, exec = execFile) {
+  const [cmd, args] = platform === 'win32' ? ['explorer.exe', [file]] : platform === 'darwin' ? ['open', [file]] : ['xdg-open', [file]]
+  exec(cmd, args, () => {})
+}
+
+// --export writes this, --merge reads it. a totals file is a different thing and gets told so
+export function readExport(file) {
+  let r
+  try {
+    const buf = fs.readFileSync(file)
+    const text = buf[0] === 0xff && buf[1] === 0xfe ? buf.toString('utf16le') : buf.toString('utf8')
+    r = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch (e) { throw new Error(`${file}: not readable json (${e.message})`) }
+  if (r?.kind === 'totals') throw new Error(`${file}: this is a totals file from aggregate.mjs, pass it with --totals, not --merge`)
+  const keys = ['slash', 'events', 'tools', 'models', 'interrupts']
+  if (!r || typeof r !== 'object' || !Array.isArray(r.prompts) || !keys.every(k => r[k] == null || Array.isArray(r[k]))) throw new Error(`${file}: not a file made by --export`)
+  return { ...r, ...Object.fromEntries(keys.map(k => [k, r[k] || []])), file }
+}
+
+// the first prompt of the year in a set of records, with the same code aggregate.mjs uses for a totals file
+export function firstOf(records, year) {
+  try { return aggregate(records, { year, host: '' }).first?.t ?? null } catch { return null }
+}
+
+// each machine counts once across --merge, --device and --totals. records dedupe on their own, counts cannot,
+// so every source is fingerprinted by its first prompt of the year: two within a minute are one machine.
+// a totals file whose first prompt is this machine's is this machine (under any hostname) and adds nothing.
+// a hostname alone proves nothing: many machines are called MacBook-Pro.local or ubuntu
+export function checkMachines({ exports = [], devices = [], totals = [], localFirst = null, localHost = os.hostname() }) {
+  const notes = []
+  for (const t of totals) {
+    t.local = near(t.first?.t, localFirst)
+    if (!t.local && t.host === localHost) notes.push(`${t.file || t.name}: made on a machine also called ${t.host}, but its first prompt is not this machine's, so it counts as another machine`)
+  }
+  const sources = [
+    ...exports.map(e => ({ what: `--merge ${e.file}`, first: e.first, counts: false })),
+    ...devices.map(d => ({ what: `--device ${d.dir}`, first: d.first, counts: false })),
+    ...totals.filter(t => !t.local).map(t => ({ what: `--totals ${t.file || t.name}`, first: t.first?.t ?? null, counts: true })),
+  ]
+  // records from the same machine twice dedupe, so only a pair with a totals file in it is refused
+  for (let i = 0; i < sources.length; i++) for (let j = i + 1; j < sources.length; j++) {
+    const [x, y] = [sources[i], sources[j]]
+    if ((x.counts || y.counts) && near(x.first, y.first)) throw new Error(`${x.what} and ${y.what} are the same machine. each machine counts once, pass only one of them`)
+  }
+  return notes
 }
 
 // a totals file is what aggregate.mjs printed, nothing more. only its fields are kept, each with the right type,
@@ -130,6 +202,8 @@ export function readTotals(file) {
   } catch (e) { throw new Error(`${file}: not readable json (${e.message})`) }
   const bad = why => new Error(`${file}: not an aggregate.mjs totals file (${why})`)
   if (t?.kind !== 'totals') throw bad('kind')
+  // version 1 summed minutes per session, so two sessions side by side counted twice
+  if (t.v !== 2) throw new Error(`${file}: made by an older aggregate.mjs, run it again`)
   for (const k of ['year', 'prompts', 'slash', 'words', 'sessions', 'minutes', 'swears', 'please', 'thanks']) if (!count(t[k])) throw bad(k)
   if (typeof t.host !== 'string' || !t.host) throw bad('host')
   if (!countMap(t.days, k => /^\d{4}-\d\d-\d\d$/.test(k) && k.startsWith(String(t.year)))) throw bad('days')
@@ -156,27 +230,36 @@ async function main() {
   let args
   try { args = parseArgs(process.argv.slice(2)) } catch (e) { console.error(e.message); process.exit(2) }
   let totals
-  try { totals = loadTotals(args.totals) } catch (e) { console.error(e.message); process.exit(2) }
+  try { totals = loadTotals(args.totals, args.year) } catch (e) { console.error(e.message); process.exit(2) }
   if (args.help) { console.log(HELP); return }
 
   if (!fs.existsSync(args.claudeDir)) console.warn(`no claude folder at ${args.claudeDir}, only merged files will count`)
   const local = collect(args.claudeDir)
   if (args.export) {
-    fs.writeFileSync(args.export, JSON.stringify(local))
+    // the host goes in, so the main machine can refuse this one arriving twice
+    fs.writeFileSync(args.export, JSON.stringify({ kind: 'export', v: 1, host: os.hostname(), ...local }))
     console.log(`saved ${local.prompts.length} prompts to ${args.export}. it holds your prompt text, keep it private.`)
   }
-  const extra = args.merge.map(f => JSON.parse(fs.readFileSync(f, 'utf8')))
-  // totals were read up front: a file made on this machine is marked local, so nothing counts twice
-  const devices = args.devices.map(d => collect(d))
-  for (const [i, r] of devices.entries()) console.log(`device ${i + 1}: ${r.prompts.length} prompts`)
+  // no machine arrives twice, and a totals file made on this one is marked local
+  let extra, devices
+  try {
+    extra = args.merge.map(readExport)
+    devices = args.devices.map(dir => ({ dir, records: collect(dir) }))
+    const notes = checkMachines({
+      exports: extra.map(e => ({ file: e.file, first: firstOf(e, args.year) })),
+      devices: devices.map(d => ({ dir: d.dir, first: firstOf(d.records, args.year) })),
+      totals, localFirst: firstOf(local, args.year),
+    })
+    for (const n of notes) console.log(n)
+  } catch (e) { console.error(e.message); process.exit(2) }
+  for (const [i, d] of devices.entries()) console.log(`device ${i + 1}: ${d.records.prompts.length} prompts`)
   const chats = args.claudeAi.map(f => { const r = collectClaudeAi(f); console.log(`${f}: ${r.prompts.length} claude.ai messages`); return r })
-  const records = merge([local, ...extra, ...devices, ...chats])
+  const records = merge([local, ...extra, ...devices.map(d => d.records), ...chats])
   const stats = computeStats(records, { year: args.year, name: args.name })
   if (!stats.empty) {
-    applyTotals(stats, totals.filter(t => t.year === args.year || t.year == null))
-    for (const t of totals) console.log(`${t.name}${t.local ? ' (this machine)' : ''}: ${t.prompts} prompts${t.days ? ` on ${Object.keys(t.days).length} days` : ', no per day counts'}`)
+    applyTotals(stats, totals)
+    for (const t of totals) console.log(`${t.name}: ${t.prompts} prompts on ${Object.keys(t.days).length} days${t.local ? ', this machine, already counted' : ''}`)
   }
-  delete stats._days
   if (args.github) {
     const gh = githubYear(args.year)
     if (gh) { stats.github = gh; if (gh.rateLimited) console.warn("github: hit the api rate limit, some counts may be low. run it again in an hour"); console.log(`github: ${gh.total} contributions on ${gh.activeDays} days`) } else console.warn('github: gh cli not available or not logged in, skipped')
@@ -186,11 +269,11 @@ async function main() {
     console.error(`no claude code prompts found for ${args.year}. read ${local.sources.transcripts} transcript files and ${args.claudeDir}/history.jsonl.`)
     process.exit(1)
   }
-  if (args.top) stats.pinned = args.top
-  if (args.private) anonymize(stats)
-  // the player never shows prompt text or your top words, so they never go into a file you might send
-  stats.firstPrompt.text = ''
-  stats.mouth.topWords = []
+  if (args.top) {
+    const { kept, unknown } = resolvePinned(args.top, stats)
+    if (unknown.length) console.warn(`--top: ${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not one of your projects or your org this year, left off the card`)
+    stats.pinned = kept
+  }
   const assets = loadAssets(path.join(here, 'assets'))
   const avatar = stats.github?.orgs?.[0]?.avatar
   if (avatar) { const logo = await orgLogo(avatar); if (logo) assets['org-logo'] = logo }
@@ -201,13 +284,16 @@ async function main() {
   const audioFile = path.join(here, 'audio.js')
   const audio = fs.existsSync(audioFile) ? fs.readFileSync(audioFile, 'utf8') : ''
   if (!audio) console.warn('audio.js missing, the video will be silent')
-  fs.writeFileSync(args.out, render(stats, template, audio, assets))
+  fs.writeFileSync(args.out, render(playerData(stats, { private: args.private }), template, audio, assets))
 
+  // local dates, like every day count: a utc slice says Dec 31 for a Jan 1 morning east of greenwich
+  const since = dayKey(Date.parse(stats.since))
   const days = Math.round((Date.parse(stats.until) - Date.parse(stats.since)) / 86400000) + 1
-  console.log(`${stats.prompts} prompts, ${stats.minutes} minutes, ${stats.projectsCount} project${stats.projectsCount === 1 ? '' : 's'}, data from ${stats.since.slice(0, 10)} (${days} days)`)
+  const n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`
+  console.log(`${n(stats.prompts, 'prompt')}, ${n(stats.minutes, 'minute')}, ${n(stats.projectsCount, 'project')}, data from ${since} (${n(days, 'day')})`)
   console.log(`wrote ${path.resolve(args.out)}`)
   if (Date.parse(stats.since) > new Date(args.year, 1, 1).getTime()) {
-    console.log(`heads up: the logs on this machine start ${stats.since.slice(0, 10)}. older sessions live on another machine, or claude code already cleaned them up.`)
+    console.log(`heads up: the logs on this machine start ${since}. older sessions live on another machine, or claude code already cleaned them up.`)
   }
   if (args.open) openFile(path.resolve(args.out))
 }

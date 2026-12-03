@@ -38,10 +38,10 @@ claude code keeps its logs on each computer, nothing syncs to your account. a ye
 on every other machine, with this skill installed there too:
 
 ```
-node $HOME/.claude/skills/wrapped/aggregate.mjs > laptop.totals.json
+node $HOME/.claude/skills/wrapped/aggregate.mjs --out laptop.totals.json
 ```
 
-that file is counts only (prompts per day, hours, projects, typos, swears), no prompt text. move it over however you like and add `--totals laptop.totals.json`. a file made on the same machine is recognised and never counted twice. anything that is not what `aggregate.mjs` printed is refused, and hand added fields are dropped.
+that file is counts only (prompts per day, hours, projects, typos, swears), no prompt text. move it over however you like and add `--totals laptop.totals.json`. a file made on the same machine is recognised and never counted twice, and each machine counts once, whether it arrives through `--totals`, `--merge` or `--device`. anything that is not what `aggregate.mjs` wrote is refused, and hand added fields are dropped.
 
 ## what it reads
 
@@ -52,10 +52,11 @@ claude code deletes transcripts after 30 days unless `cleanupPeriodDays` is set 
 
 ## when the user asks for it
 
-1. run it with `--github` if `gh auth status` passes, else without, and say which.
-2. say the window it found (`data from <date>`) and whether other machines are missing. offer the `aggregate.mjs` line for each one. never fill a gap with a guess.
-3. open the html. the user records the video themselves: recording needs a click in the tab, and the file is theirs.
-4. the video is the user's to post. it is a fan project, not made by anthropic or spotify, and the closing card says it was made with /cook.
+1. the video gets posted, and project names come from folder names, client work included. before the first run, ask which project names may show and pass them with `--top "a,b,c"`. the rest show as stars. if they say show everything, run without it.
+2. run it with `--github` if `gh auth status` passes, else without, and say which.
+3. say the window it found (`data from <date>`) and whether other machines are missing. offer the `aggregate.mjs` line for each one. never fill a gap with a guess.
+4. open the html. the user records the video themselves: recording needs a click in the tab, and the file is theirs.
+5. the video is the user's to post. it is a fan project, not made by anthropic or spotify, and the closing card says it was made with /cook.
 
 ## design choices
 
@@ -64,7 +65,7 @@ the video is the product, so these hold whenever the template changes.
 - **a flex, never a roast.** it shows what got built: sessions, the main build, a best streak, agents in parallel. no "you said please twice", no first prompt quoted, nothing that reads as a weak dev. the quirky bits (the signature typo, the swear count) land as charm, with no line explaining them.
 - **the hook is the title.** "Claude Wrapped" is on screen inside the first beat, no greeting first. it is made for a feed, where the first second decides.
 - **claude narrates, in plain lines.** one kicker, one big thing, one short note per scene. no labels, no ui chrome, no outline boxes.
-- **honest numbers, shown big.** big numbers slam in digit by digit. a number rounds only down (10,412 is "10K+", 9,991 stays 9,991). lines of code show only as novels (9,000 lines each, rounded down), since raw line counts include lockfiles. active days across machines can overlap, so the scene says "over" a rounded down total.
+- **honest numbers, shown big.** big numbers slam in digit by digit. a number rounds only down (10,412 is "10K+", 9,991 stays 9,991). added lines show only as novels (9,000 lines each, rounded down), and the scene says they are github's count, generated files included, so it never reads as hand written code. active days are a union of each machine's days, so a day used on two machines counts once. minutes are one timeline per machine, so parallel sessions never stack, and each machine's minutes add up. all of them round down.
 - **spotify style motion, kept clean.** every line rises out of a mask with a small overshoot, kicker words pop in one by one, a unit sits on a color block that wipes in, a repeating word band runs behind the big scenes. the punch on a reveal is 2.5% and settles slowly. scenes leave with a short ease in and a 50 px lift, never a snap back.
 - **one font, loud colors.** allo (ofl) from jsdelivr, falling back to the system face offline. five palettes (coral, mint, lime, sun, lav), one per scene, on a dark ground with a soft topographic background that moves with the music.
 - **sound made from the data.** the key comes from your busiest month, the chords from your month curve, the hook from your hours. on top: a dry snap per word, a whoosh into every scene, an 808 hit with the music ducking under it on each reveal, a riser before the biggest ones, a tape stop at the end. no samples, all synthesized, so it records into the mp4.

@@ -5,9 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000">
 <title>Claude Wrapped</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Archivo:wdth,wght@62..125,500..900&family=Unbounded:wght@500..900&family=Figtree:wght@500..900&display=block">
 <style>
 /* Allo by Josh Puckett, SIL OFL 1.1, served from jsdelivr, pinned */
 @font-face { font-family: 'Allo'; src: url('https://cdn.jsdelivr.net/npm/allo-font@1.2.3/fonts/webfonts/AlloVariableFriendly.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: block }
@@ -30,10 +27,6 @@ canvas#cv { width: 100%; height: 100%; display: block; background: #000 }
 .mute svg { width: 22px; height: 22px }
 .hide { opacity: 0 !important; pointer-events: none !important }
 .toast { position: absolute; top: 18px; left: 50%; translate: -50% 0; padding: 10px 16px; border-radius: 99px; background: #fff; color: #000; font-weight: 700; font-size: 14px; white-space: nowrap; transition: opacity .3s; pointer-events: none }
-.pick { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; display: flex; padding: 4px; border-radius: 99px; background: rgba(0,0,0,.6); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px) }
-.pick button { min-height: 44px; padding: 0 14px; border-radius: 99px; font-size: 14px; font-weight: 700 }
-.pick button.on { background: #fff; color: #000 }
-@media (max-width: 360px) { .pick button { padding: 0 9px; font-size: 13px } }
 </style>
 </head>
 <body>
@@ -57,7 +50,7 @@ canvas#cv { width: 100%; height: 100%; display: block; background: #000 }
 <script src="audio.js"></script>
 <script>
 const DATA = /*__WRAPPED_DATA__*/null
-const S = DATA || window.SAMPLE
+const S = DATA
 const ASSETS = /*__ASSETS__*/{}
 const IMG = Object.fromEntries(Object.entries(ASSETS).map(([k, src]) => { const im = new Image(); im.src = src; return [k, im] }))
 const img = k => IMG[k] && IMG[k].complete && IMG[k].naturalWidth ? IMG[k] : null
@@ -67,23 +60,14 @@ const cv = $('cv'), g = cv.getContext('2d')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // ---------- type ----------
-const FACES = {
-  allo: { css: 'Allo', label: 'Allo', stretch: 'normal' },
-  bricolage: { css: '"Bricolage Grotesque"', label: 'Bricolage', stretch: 'normal' },
-  archivo: { css: 'Archivo', label: 'Archivo', stretch: 'expanded' },
-  unbounded: { css: 'Unbounded', label: 'Unbounded', stretch: 'normal' },
-  figtree: { css: 'Figtree', label: 'Figtree', stretch: 'normal' },
-}
-let face = (location.hash.match(/font=(\w+)/) || [])[1] || 'allo'
-if (!FACES[face]) face = 'allo'
-const font = (w, px) => `${w} ${px}px ${FACES[face].css}, -apple-system, system-ui, "Segoe UI", sans-serif`
-function setFont(w, px) { g.font = font(w, px); g.fontStretch = FACES[face].stretch; g.letterSpacing = px > 90 ? `${-px * .035}px` : px > 50 ? `${-px * .015}px` : '0px' }
+// one font: allo, falling back to the system face offline
+const font = (w, px) => `${w} ${px}px Allo, -apple-system, system-ui, "Segoe UI", sans-serif`
+function setFont(w, px) { g.font = font(w, px); g.letterSpacing = px > 90 ? `${-px * .035}px` : px > 50 ? `${-px * .015}px` : '0px' }
 
 // ---------- helpers ----------
-const fmt = n => Math.round(n).toLocaleString('en-US')
-const short = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n)
-const pct = x => Math.round(x * 100) + '%'
-const hour12 = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
+// a number on screen rounds down, never up: 99.5% is 99%, 1,700 minutes is 3 workdays
+const fmt = n => Math.floor(n).toLocaleString('en-US')
+const pct = x => Math.floor(x * 100) + '%'
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const ease = k => 1 - Math.pow(1 - clamp(k), 3)
 const spring = k => { k = clamp(k); return 1 - Math.exp(-7 * k) * Math.cos(11 * k) }
@@ -99,11 +83,22 @@ function wrap(text, maxW) {
   if (line) lines.push(line)
   return lines
 }
-// the biggest size at which the text fits in maxLines lines
-function fitSize(text, weight, start, maxW, maxLines) {
-  let px = start
-  for (; px > 40; px -= 6) { setFont(weight, px); const L = wrap(text, maxW); if (L.length <= maxLines && L.every(l => g.measureText(l).width <= maxW)) break }
-  return px
+function ellipsize(str, maxW) {
+  if (g.measureText(str).width <= maxW) return str
+  const cs = [...str]
+  while (cs.length > 1 && g.measureText(cs.join('') + '…').width > maxW) cs.pop()
+  return cs.join('') + '…'
+}
+// every user string goes through here: the biggest size at which it fits in maxLines lines,
+// and when even the smallest is too wide (a long name with no spaces), the line ends in an ellipsis
+function fit(str, weight, start, maxW, maxLines, min = 40) {
+  let px = start, lines
+  for (;; px -= 4) {
+    setFont(weight, px); lines = wrap(str, maxW)
+    if ((lines.length <= maxLines && lines.every(l => g.measureText(l).width <= maxW)) || px - 4 < min) break
+  }
+  if (lines.length > maxLines) lines = [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ')]
+  return { px, lines: lines.map(l => ellipsize(l, maxW)) }
 }
 
 // ---------- palettes, from this year's look, kept calm ----------
@@ -116,13 +111,9 @@ const PAL = {
 }
 
 // ---------- the script: Claude talking to you ----------
-const name = S.name ? S.name.split(' ')[0] : ''
-// chats started in the home folder are not a project. a real project leads only when it really carried the year.
-const home = S.topProjects.find(p => p.name === '~ home')
+// chats started in the home folder are not a project. with --top, only the pinned names are in the data at all
 const realProjects = S.topProjects.filter(p => p.name !== '~ home')
-const projects = realProjects.length ? realProjects : S.topProjects
-const homeLeads = home && (!realProjects.length || realProjects[0].share < .2)
-const m = S.mouth, topP = projects[0], tool = S.topTools[0], model = S.topModels[0]
+const m = S.mouth, tool = S.topTools[0]
 const BPM = 128, BAR = 240 / BPM, BEAT = BAR / 4
 const SC = []
 const scene = (bars, mode, pal, parts, opt = {}) => SC.push({ bars, mode, pal, parts, reveal: opt.reveal ?? BAR, strength: opt.strength ?? .7, draw: opt.draw })
@@ -132,32 +123,33 @@ scene(3, 'intro', 'coral', { say: `${S.year}`, big: 'Claude Wrapped', note: "Let
 
 // the story is what got built, never a roast of how. the first commit is provable, a log start date is not
 const firstCommit = S.github?.firstClaudeCommit
-if (firstCommit) scene(3, 'build', 'mint', { say: 'Our first commit together', big: firstCommit.label, note: firstCommit.via === 'cursor' ? `${firstCommit.repo}, back in Cursor. Then we never stopped.` : `${firstCommit.repo}. Then we never stopped.` }, { strength: .4 })
+// a private repo comes without its name, so then only the date shows
+const cursorNote = firstCommit?.via === 'cursor'
+if (firstCommit) scene(3, 'build', 'mint', { say: 'Our first commit together', big: firstCommit.label, note: `${firstCommit.repo ? `${firstCommit.repo}${cursorNote ? ', back in Cursor' : ''}. ` : cursorNote ? 'Back in Cursor. ' : ''}Then we never stopped.` }, { strength: .4 })
 
-const workday = S.minutes / 480
-// a machine that sent no minutes would make the time too low, so then the scene counts sessions
-if (S.minutesPartial) scene(3, 'drop', 'lime', { say: 'We opened', big: S.sessions, unit: 'sessions', note: S.longestSessionMinutes >= 600 ? `The longest one alone ran ${Math.round(S.longestSessionMinutes / 60)} hours.` : 'And you came back every time.' }, { strength: 1 })
-else scene(3, 'drop', 'lime', { say: 'We spent', big: S.minutes, unit: 'minutes', note: S.minutes < 480 ? 'together. A casual thing.' : workday < 1.5 ? "together. That's a full workday." : S.minutes < 2880 ? `together. That's ${fmt(workday)} workdays.` : `together. ${(S.minutes / 1440).toFixed(1)} days straight. Go outside.` }, { strength: 1 })
+// whole workdays and tenths of a day, both rounded down
+const workdays = Math.floor(S.minutes / 480), fullDays = Math.floor(S.minutes / 144) / 10
+scene(3, 'drop', 'lime', { say: 'We spent', big: S.minutes, unit: S.minutes === 1 ? 'minute' : 'minutes', note: S.minutes < 480 ? 'together. A casual thing.' : workdays < 2 ? "together. That's a full workday." : S.minutes < 2880 ? `together. That's ${workdays} full workdays.` : `together. That's ${fullDays} days, around the clock. Go outside.` }, { strength: 1 })
 
 // a round number reads bigger than an exact one, but only rounded down: 10,412 is 10K+, 9,991 stays 9,991
 const promptsShown = S.prompts >= 10000 ? `${Math.floor(S.prompts / 1000)}K+` : S.prompts
-scene(3, 'drop', 'coral', { say: 'You sent me', big: promptsShown, unit: 'prompts', note: `${plural(S.busiestDay.prompts, 'prompt')} on ${S.busiestDay.label} alone. Another gear.` })
+scene(3, 'drop', 'coral', { say: 'You sent me', big: promptsShown, unit: S.prompts === 1 ? 'prompt' : 'prompts', note: S.busiestDay.prompts >= 20 ? `${plural(S.busiestDay.prompts, 'prompt')} on ${S.busiestDay.label} alone. Another gear.` : S.prompts > 1 ? `Your busiest day was ${S.busiestDay.label}.` : 'Everyone starts somewhere.' })
 
-// active days can count a day used on two machines twice, so the total is rounded down to a safe "over"
-const overDays = Math.floor(S.activeDays * .9 / 50) * 50
-if (S.streak >= 7) scene(3, 'drop', 'lime', { say: 'Your best streak', big: S.streak, unit: 'days in a row', note: overDays >= 50 ? `Over ${overDays} days with me this year.` : `${plural(S.activeDays, 'day')} with me this year.` }, { strength: 1 })
+// active days are a union of per day counts across machines, so a day used on two counts once
+if (S.streak >= 7) scene(3, 'drop', 'lime', { say: 'Your best streak', big: S.streak, unit: 'days in a row', note: `${plural(S.activeDays, 'day')} with me this year.` }, { strength: 1 })
 
 // the real work, never the home folder. an org you build for leads when it carried the most commits
 const gh = S.github
 const org = gh?.orgs?.[0]
-const orgRepos = new Set((org?.repos || []).map(r => r.name))
-const ownProjects = realProjects.filter(p => !orgRepos.has(p.name))
-if (org && org.commits >= 100) {
-  const orgName = org.name.replace(/^the(?=[a-z])/i, '')
+// an org that --top did not pin comes without its name and does not show
+const orgShown = !!(org?.name && org.commits >= 100)
+const orgName = orgShown ? org.name.replace(/^the(?=[a-z])/i, '') : ''
+const ownProjects = orgShown ? realProjects.filter(p => !p.inOrg) : realProjects
+if (orgShown) {
   // the org's own logo when there is one, never a made up initial. "most" only when its commits are at least half of all yours
   const most = org.commits * 2 >= (gh.commits || 0) + (gh.privateCount || 0)
-  scene(3, 'drop', 'sun', { say: most ? 'Most of your year went into' : 'You put real work into', logo: ASSETS['org-logo'] ? 'org-logo' : null, big: orgName, note: `${fmt(org.commits)} commits across ${plural(org.repos.length, 'repo')}.` }, { strength: .8 })
-} else if (realProjects[0]) scene(3, 'drop', 'sun', { say: 'Your main build', card: realProjects[0], note: realProjects.length > 1 ? `then ${realProjects.slice(1, 4).map(p => p.name).join(', ')}` : 'Nothing else came close.' }, { strength: .8 })
+  scene(3, 'drop', 'sun', { say: most ? 'Most of your year went into' : 'You put real work into', logo: ASSETS['org-logo'] ? 'org-logo' : null, big: orgName, note: `${fmt(org.commits)} commits across ${plural(org.repoCount, 'repo')}.` }, { strength: .8 })
+} else if (realProjects[0]) scene(3, 'drop', 'sun', { say: S.pinned ? 'You built' : 'Your main build', card: realProjects[0], note: realProjects.length > 1 ? `then ${realProjects.slice(1, 4).map(p => p.name).join(', ')}` : S.pinned ? '' : 'Nothing else came close.' }, { strength: .8 })
 
 if (gh?.reposCreated) scene(3, 'drop', 'mint', { say: 'You started', big: gh.reposCreated, unit: gh.reposCreated === 1 ? 'new repo' : 'new repos', note: `${fmt(gh.total)} contributions on GitHub. Shipped, not talked about.`, marquee: 'SHIPPED' }, { strength: 1 })
 
@@ -176,12 +168,12 @@ if (cookRuns) {
   scene(4, 'break', 'sun', { say: 'Everyone builds fast now.', big: 'Getting it right is the hard part.', note: 'So you taught me how.' }, { strength: .5 })
   scene(3, 'drop', 'coral', { say: 'You wrote me a recipe.', big: '/cook', meme: meme('meme-cook'), marquee: '/COOK' }, { strength: 1 })
   scene(5, 'drop', 'mint', { say: 'Every job, the same way', stepBeats: 2, poses: ['think', 'taste', 'cook', 'taste', 'thumbs', 'tray'], steps: ['Size it', 'Plan it, check it cold', 'Build in parallel', 'Review my own work', 'You test it', 'Ships on your yes'], note: 'I do the work. You keep the calls.' }, { reveal: 3 * BEAT, strength: .6 })
-  if (S.agentsSpawned) scene(3, 'drop', 'lime', { say: 'Less circling. More agents.', big: S.agentsSpawned, note: 'All working in parallel while you ran the show.', meme: meme('meme-agents') }, { strength: 1 })
+  if (S.agentsSpawned) scene(3, 'drop', 'lime', { say: 'Less circling. More agents.', big: S.agentsSpawned, note: 'Helpers I sent off on their own jobs while you ran the show.', meme: meme('meme-agents') }, { strength: 1 })
 }
-// lines shipped, as novels: a novel is about 300 pages of 30 lines
+// lines added, as novels: a novel is about 300 pages of 30 lines. github counts every added line,
+// lockfiles and generated files too, so the copy says lines, never hand written code
 const lines = S.github?.linesAdded || 0
-// the raw line count reads like a brag about lockfiles, so only the novels show
-if (lines >= 90000) scene(3, 'drop', 'lime', { say: 'You shipped about', big: Math.floor(lines / 9000), unit: 'novels', note: 'Worth of code, all of it this year.', marquee: 'CODE' }, { strength: 1 })
+if (lines >= 90000) scene(3, 'drop', 'lime', { say: 'Your repos grew by', big: Math.floor(lines / 9000), unit: 'novels', note: "Worth of added lines, by GitHub's count. Generated files too.", marquee: 'LINES' }, { strength: 1 })
 
 scene(4, 'outro', 'lav', { summary: true }, { reveal: BEAT, strength: 1 })
 
@@ -298,22 +290,20 @@ function drawScene(s, lt, idx) {
   const p = s.parts, accent = PAL[s.pal][0], maxW = W - M * 2
   // measure the stack first so it sits centred
   const blocks = []
-  if (p.say) { setFont(700, 60); blocks.push({ kind: 'say', lines: wrap(p.say, maxW), px: 60, lh: 74 }) }
-  if (p.quote) { const px = fitSize(`“${p.quote}”`, 700, 76, maxW, 6); setFont(700, px); blocks.push({ kind: 'quote', lines: wrap(`“${p.quote}”`, maxW), px, lh: px * 1.14 }) }
+  if (p.say) { const f = fit(p.say, 700, 60, maxW, 3); blocks.push({ kind: 'say', lines: f.lines, px: f.px, lh: f.px * 1.24 }) }
   if (p.card) blocks.push({ kind: 'card', h: 820 })
   if (p.poses && img('cook')) blocks.push({ kind: 'pose', h: 300 })
   if (p.steps) blocks.push({ kind: 'steps', h: p.steps.length * 96 })
   if (p.meme && img(p.meme)) { const im = img(p.meme), w = Math.min(560, 560 * im.naturalWidth / im.naturalHeight); blocks.push({ kind: 'meme', h: w * im.naturalHeight / im.naturalWidth + 36, w }) }
-  if (p.art) blocks.push({ kind: 'art', h: 300 })
   if (p.logo && img(p.logo)) blocks.push({ kind: 'logo', h: 340 })
   if (p.big != null) {
     const str = typeof p.big === 'number' ? fmt(p.big) : String(p.big)
     // numbers go as big as the width allows, spotify size
-    const px = fitSize(str, 800, typeof p.big === 'number' ? 360 : 200, maxW, typeof p.big === 'number' ? 1 : 3)
-    setFont(800, px); blocks.push({ kind: 'big', lines: wrap(str, maxW), px, lh: px * .98, str })
-    if (p.unit) { setFont(800, 84); blocks.push({ kind: 'unit', lines: [p.unit], px: 84, lh: 92 }) }
+    const f = fit(str, 800, typeof p.big === 'number' ? 360 : 200, maxW, typeof p.big === 'number' ? 1 : 3, 60)
+    blocks.push({ kind: 'big', lines: f.lines, px: f.px, lh: f.px * .98, str: f.lines[0] })
+    if (p.unit) { const u = fit(p.unit, 800, 84, maxW - 56, 1); blocks.push({ kind: 'unit', lines: u.lines, px: u.px, lh: u.px * 1.1 }) }
   }
-  if (p.note) { setFont(500, 46); blocks.push({ kind: 'note', lines: wrap(p.note, maxW - 40), px: 46, lh: 60 }) }
+  if (p.note) { const f = fit(p.note, 500, 46, maxW - 40, 4, 30); blocks.push({ kind: 'note', lines: f.lines, px: f.px, lh: f.px * 1.3 }) }
   const gap = 44
   const hOf = b => b.h || b.lines.length * b.lh
   let y = H / 2 - (blocks.reduce((a, b) => a + hOf(b), 0) + gap * (blocks.length - 1)) / 2
@@ -336,9 +326,6 @@ function drawScene(s, lt, idx) {
         })
       })
       if (lt < .25) lastTyped = 0
-    } else if (b.kind === 'quote') {
-      setFont(700, b.px)
-      b.lines.forEach((ln, j) => rise(ln, W / 2, y + b.lh * (j + .8), b.px, (lt - R + .4 - j * .12) / .6, accent))
     } else if (b.kind === 'big') {
       // a punch on the beat, then each line (or each digit) slams up out of the mask, left to right
       const punch = reduced ? 1 : 1 + .025 * Math.max(0, 1 - expo((lt - R) / .8))
@@ -402,7 +389,6 @@ function drawScene(s, lt, idx) {
         g.restore()
       }
     } else if (b.kind === 'card') drawCard(s.parts.card, y, h, lt - R, accent)
-    else if (b.kind === 'art') drawArt(s.parts.art, y, h, lt - R + .6, lt)
     y += h + (b.kind === 'big' && blocks[blocks.indexOf(b) + 1]?.kind === 'unit' ? 4 : gap)
   }
 }
@@ -429,29 +415,11 @@ function drawCard(p, y, h, k, accent) {
   rr(x + 36, y + 36, w - 72, h * .56, 26); g.fillStyle = '#0c0c0c'; g.fill()
   const initials = p.name.replace(/^~ /, '').replace(/[^a-z0-9]/gi, ' ').trim().split(/\s+/).map(s => s[0]).join('').slice(0, 2).toUpperCase() || p.name.slice(0, 2).toUpperCase()
   setFont(800, 260); text(initials, W / 2, y + 36 + h * .28 + 95, accent)
-  const nm = p.name
-  const px = fitSize(nm, 800, 96, w - 72, 2); setFont(800, px)
-  wrap(nm, w - 72).forEach((ln, j) => text(ln, x + 36, y + h * .56 + 36 + 40 + px * (j + .85), '#0a0a0a', 1, 'left'))
-  setFont(600, 40); text(p.sub || `${plural(p.prompts, 'prompt')} · ${pct(p.share)} of us`, x + 36, y + h - 44, 'rgba(0,0,0,.62)', 1, 'left')
+  const nm = fit(p.name, 800, 96, w - 72, 2)
+  nm.lines.forEach((ln, j) => text(ln, x + 36, y + h * .56 + 36 + 40 + nm.px * (j + .85), '#0a0a0a', 1, 'left'))
+  const sub = fit(`${plural(p.prompts, 'prompt')} · ${pct(p.share)} of us`, 600, 40, w - 72, 1, 28)
+  text(sub.lines[0], x + 36, y + h - 44, 'rgba(0,0,0,.62)', 1, 'left')
   g.restore(); g.restore()
-}
-
-function drawArt(key, y, h, k, lt) {
-  const cx = W / 2, cy = y + h / 2, a = ease(k * 2)
-  const dot = (x, yy, r, col) => { g.beginPath(); g.arc(x, yy, r, 0, Math.PI * 2); g.fillStyle = col; g.fill() }
-  const you = '#ff9472', me = '#b9a9ff'
-  g.save(); g.globalAlpha *= a
-  const t = reduced ? 0 : lt
-  if (key === 'married') { const b = 1 + .08 * Math.max(0, Math.sin(t * 6.3)); dot(cx - 64, cy, 70 * b, you); dot(cx + 64, cy, 70 * b, me) }
-  else if (key === 'complicated') { dot(cx, cy - 70, 54, you); dot(cx - 150 + Math.sin(t * 2) * 20, cy + 70, 48, me); dot(cx + 150 - Math.sin(t * 2) * 20, cy + 70, 48, me) }
-  else if (key === 'serial') { dot(cx, cy, 58, you); for (let j = 0; j < 7; j++) { const an = j / 7 * Math.PI * 2 + t * .8; dot(cx + Math.cos(an) * 150, cy + Math.sin(an) * 110, 22, me) } }
-  else if (key === 'night') { dot(cx - 70, cy + 30, 58, you); dot(cx + 70, cy + 30, 58, me); dot(cx + 170, cy - 100, 46, '#ffd27a'); dot(cx + 192, cy - 116, 40, '#0b0b16') }
-  else if (key === 'lifer') { const b = Math.sin(t * 2.2) * 6; dot(cx - 40 - b, cy, 74, you); dot(cx + 40 + b, cy, 74, me); setFont(800, 64); text('∞', cx, cy + 22, '#0a0a0a', a) }
-  else if (key === 'yapper') {
-    dot(cx - 180, cy + 40, 58, you)
-    for (let j = 0; j < 3; j++) { const bk = ease((k - j * .35) * 2); g.globalAlpha = a * bk * (1 - j * .2); rr(cx - 90, cy - 110 + j * 80 - (1 - bk) * 20, 300 - j * 50, 58, 29); g.fillStyle = '#fff'; g.fill() }
-  } else { const d = Math.sin(t * 1.6) * 40; dot(cx - 90 - d, cy, 58, you); dot(cx + 90 + d, cy, 58, me) }
-  g.restore()
 }
 
 function drawSummary(lt) {
@@ -459,19 +427,22 @@ function drawSummary(lt) {
   setFont(800, 150); g.letterSpacing = '-6px'
   text(`${S.year}`, x, 330, '#fff', a(0), 'left'); text('Wrapped', x, 470, PAL.lav[0], a(0), 'left')
   const list = (title, items, xx, j) => {
+    // no header over an empty list
+    if (!items.length) return
     setFont(600, 40); text(title, xx, 720, 'rgba(255,255,255,.6)', a(j), 'left')
     items.slice(0, 5).forEach((it, n) => {
-      setFont(700, 52); let s = String(it); while (g.measureText(s).width > W / 2 - M - 40 && s.length > 3) s = s.slice(0, -2) + '…'
-      text(s, xx, 800 + n * 72, '#fff', a(j + n * .3), 'left')
+      const f = fit(String(it), 700, 52, W / 2 - M - 40, 1, 30)
+      text(f.lines[0], xx, 800 + n * 72, '#fff', a(j + n * .3), 'left')
     })
   }
   // --top pins the names to show, the rest of the five stay a secret
-  const shown = S.pinned?.length ? S.pinned : [...(org && org.commits >= 100 ? [org.name.replace(/^the(?=[a-z])/i, '')] : []), ...ownProjects.map(p => p.name)]
-  list('Top projects', S.pinned?.length ? [...shown, ...Array(Math.max(0, 5 - shown.length)).fill('★★★★★')] : shown, x, 2)
+  // with --top, the names left out show as stars, never more stars than there are projects
+  const shown = S.pinned ? S.pinned : [...(orgShown ? [orgName] : []), ...ownProjects.map(p => p.name)]
+  list('Top projects', S.pinned ? [...shown, ...Array(Math.max(0, S.projectSlots - shown.length)).fill('★★★★★')] : shown, x, 2)
   list('Top tools', S.topTools.map(t => t.name), col2, 2.5)
-  const stat = (title, val, xx, j) => { setFont(600, 40); text(title, xx, 1290, 'rgba(255,255,255,.6)', a(j), 'left'); setFont(800, 130); text(val, xx, 1420, PAL.lime[0], a(j), 'left') }
-  if (S.minutesPartial) stat('Sessions', fmt(S.sessions), x, 4); else stat('Minutes', fmt(S.minutes), x, 4)
-  stat('Prompts', typeof promptsShown === 'string' ? promptsShown : fmt(S.prompts), col2, 4.3)
+  const stat = (title, val, xx, j) => { setFont(600, 40); text(title, xx, 1290, 'rgba(255,255,255,.6)', a(j), 'left'); const f = fit(val, 800, 130, W / 2 - M - 40, 1, 20); text(f.lines[0], xx, 1420, PAL.lime[0], a(j), 'left') }
+  stat(S.minutes === 1 ? 'Minute' : 'Minutes', fmt(S.minutes), x, 4)
+  stat(S.prompts === 1 ? 'Prompt' : 'Prompts', typeof promptsShown === 'string' ? promptsShown : fmt(S.prompts), col2, 4.3)
   // the mark: an asterisk spark and the name
   const ma = a(5.5)
   g.save(); g.globalAlpha = ma; g.strokeStyle = '#ff9472'; g.lineWidth = 9; g.lineCap = 'round'
@@ -587,20 +558,16 @@ $('saveVideo').addEventListener('click', () => {
 $('saveImage').addEventListener('click', () => { frame(TOTAL - .01); cv.toBlob(b => deliver(b, `claude-wrapped-${S.year}.png`), 'image/png') })
 
 $('copy').addEventListener('click', async () => {
-  const txt = `my ${S.year} claude wrapped${S.name ? ` (${S.name})` : ''}: ${S.minutesPartial ? `${fmt(S.sessions)} sessions` : `${fmt(S.minutes)} minutes`}, ${fmt(S.prompts)} prompts, top project ${topP?.name || 'none'}, top tool ${tool?.name || 'none'}. status: ${S.status.name}. beat that.`
+  // the same names the video shows: with --top, only a pinned one
+  const top = orgShown ? orgName : realProjects[0]?.name
+  const txt = `my ${S.year} claude wrapped${S.name ? ` (${S.name})` : ''}: ${plural(S.minutes, 'minute')}, ${plural(S.prompts, 'prompt')}${top ? `, top project ${top}` : ''}, top tool ${tool?.name || 'none'}. status: ${S.status.name}. beat that.`
   try { await navigator.clipboard.writeText(txt); toast('Copied. Go flex.') } catch { toast("Couldn't copy here", 2500) }
 })
 
-// #pick shows the font switch, #t=12 opens one frame, paused
-if (/pick/.test(location.hash)) {
-  const p = document.createElement('div'); p.className = 'pick'
-  p.innerHTML = Object.entries(FACES).map(([k, f]) => `<button data-f="${k}" class="${k === face ? 'on' : ''}">${f.label}</button>`).join('')
-  p.addEventListener('click', e => { const k = e.target.dataset.f; if (!k) return; face = k; localStorage.setItem('cw-font', k); p.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === k)); frame(shownAt) })
-  $('stage').appendChild(p)
-}
+// #t=12 opens one frame, paused
 const jump = location.hash.match(/t=([\d.]+)/)
 const shownAt = jump ? +jump[1] : POSTER
-Promise.allSettled([...Object.values(FACES).flatMap(f => [800, 700, 500].map(w => document.fonts.load(`${w} 100px ${f.css}`))), ...Object.values(IMG).map(im => im.decode().catch(() => {}))]).then(() => {
+Promise.allSettled([...[800, 700, 600, 500].map(w => document.fonts.load(`${w} 100px Allo`)), ...Object.values(IMG).map(im => im.decode().catch(() => {}))]).then(() => {
   frame(shownAt)
   if (jump) ui.play.classList.add('hide')
   requestAnimationFrame(loop)
