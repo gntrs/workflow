@@ -26,6 +26,12 @@ canvas#cv { width: 100%; height: 100%; display: block; background: #000 }
 .mute { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; opacity: .7 }
 .mute svg { width: 22px; height: 22px }
 .hide { opacity: 0 !important; pointer-events: none !important }
+.themes { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; display: flex; gap: 10px; transition: opacity .3s }
+.swatch { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center }
+.swatch::after { content: ''; width: 30px; height: 30px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 0 #fff; transition: box-shadow .2s var(--ease), transform .2s var(--ease) }
+.swatch[aria-pressed="true"]::after { box-shadow: 0 0 0 3px #000, 0 0 0 6px #fff }
+.swatch:active::after { transform: scale(.9) }
+.themes:not(.hide) ~ .toast { top: 70px }
 .toast { position: absolute; top: 18px; left: 50%; translate: -50% 0; padding: 10px 16px; border-radius: 99px; background: #fff; color: #000; font-weight: 700; font-size: 14px; white-space: nowrap; transition: opacity .3s; pointer-events: none }
 </style>
 </head>
@@ -44,6 +50,12 @@ canvas#cv { width: 100%; height: 100%; display: block; background: #000 }
     </div>
   </div>
   <button class="mute" id="mute" aria-label="Mute"></button>
+  <div class="themes hide" id="themes" role="group" aria-label="Card color">
+    <button class="swatch" id="theme-lav" style="--c:#b9a9ff" aria-label="Lavender" aria-pressed="true"></button>
+    <button class="swatch" id="theme-coral" style="--c:#ff9472" aria-label="Coral" aria-pressed="false"></button>
+    <button class="swatch" id="theme-mint" style="--c:#8ff0d8" aria-label="Mint" aria-pressed="false"></button>
+    <button class="swatch" id="theme-sun" style="--c:#ffd27a" aria-label="Sun" aria-pressed="false"></button>
+  </div>
   <div class="toast hide" id="toast"></div>
 </main>
 
@@ -116,6 +128,18 @@ const realProjects = S.topProjects.filter(p => p.name !== '~ home')
 const m = S.mouth, tool = S.topTools[0]
 const BPM = 128, BAR = 240 / BPM, BEAT = BAR / 4
 const SC = []
+// the new chapter: each scene drops out when its data is missing, never estimated
+// a runner up that floors to 0% is not shown
+const models = (S.topModels || []).filter((x, j) => x.name && (j === 0 || Math.floor(x.share * 100) >= 1)).slice(0, 3)
+const receipts = (S.receipts || []).filter(r => r.count >= 10 && r.label).slice(0, 6)
+const price = S.price && S.price.usd >= 1 ? S.price : null
+const persona = S.type && /^[BR][CS][ND][QL]$/.test(S.type.letters) && S.type.name ? S.type : null
+const clk = S.clock?.label && S.clock.peak?.length === 2 && S.hours.some(h => h > 0) ? S.clock : null
+const hr = h => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`
+// a share rounds down too: 99.6% is 99%, and only all of it is "all"
+const shareLine = x => (x >= 1 ? 'All of what I wrote came from it.' : `${Math.floor(x * 100)}% of what I wrote came from it.`)
+// a count of 10,000 or more reads as 10K+, rounded down like the prompts
+const short = n => (n >= 10000 ? `${fmt(n / 1000)}K+` : fmt(n))
 const scene = (bars, mode, pal, parts, opt = {}) => SC.push({ bars, mode, pal, parts, reveal: opt.reveal ?? BAR, strength: opt.strength ?? .7, draw: opt.draw })
 
 // the hook, for a feed: the title first, no greeting
@@ -136,6 +160,9 @@ const promptsShown = S.prompts >= 10000 ? `${Math.floor(S.prompts / 1000)}K+` : 
 scene(3, 'drop', 'coral', { say: 'You sent me', big: promptsShown, unit: S.prompts === 1 ? 'prompt' : 'prompts', note: S.busiestDay.prompts >= 20 ? `${plural(S.busiestDay.prompts, 'prompt')} on ${S.busiestDay.label} alone. Another gear.` : S.prompts > 1 ? `Your busiest day was ${S.busiestDay.label}.` : 'Everyone starts somewhere.' })
 
 // active days are a union of per day counts across machines, so a day used on two counts once
+// when you show up: the hours fill in on the beat, the peak lights up on the reveal
+if (clk) scene(3, 'drop', 'mint', { say: 'Your Claude clock', hours: S.hours, peak: clk.peak, big: `You're ${/^[aeiou]/i.test(clk.label) ? 'an' : 'a'} ${clk.label}.`, note: clk.label === 'Night Builder' && clk.nightPct >= 30 ? `${clk.nightPct}% of your prompts came between 10 PM and 5 AM.` : `Your peak ran from ${hr(clk.peak[0])} to ${hr(clk.peak[1])}.` }, { reveal: BAR + 2 * BEAT, strength: .8 })
+
 if (S.streak >= 7) scene(3, 'drop', 'lime', { say: 'Your best streak', big: S.streak, unit: 'days in a row', note: `${plural(S.activeDays, 'day')} with me this year.` }, { strength: 1 })
 
 // the real work, never the home folder. an org you build for leads when it carried the most commits
@@ -153,10 +180,16 @@ if (orgShown) {
 
 if (gh?.reposCreated) scene(3, 'drop', 'mint', { say: 'You started', big: gh.reposCreated, unit: gh.reposCreated === 1 ? 'new repo' : 'new repos', note: `${fmt(gh.total)} contributions on GitHub. Shipped, not talked about.`, marquee: 'SHIPPED' }, { strength: 1 })
 
+// what powered it, the top model by what it wrote, then the next two as bars
+if (models.length) scene(3, 'drop', 'lav', { say: 'Your top model', big: models[0].name, note: shareLine(models[0].share), rows: models.slice(1) }, { strength: .8 })
+
 const cookRuns = (S.topSkills.find(k => k.name === 'cook') || {}).count || 0
 // memes and the chef belong to the /cook story only
 const meme = k => (cookRuns && ASSETS[k] ? k : null)
 if (tool) scene(3, 'drop', 'coral', { say: 'What you made me do most', big: tool.name, note: `${plural(tool.count, 'time')}. No breaks.`, meme: meme('meme-tool') })
+
+// the receipts: small counts that land as charm, one tile per beat
+if (receipts.length >= 2) scene(3, 'drop', 'sun', { say: 'The receipts', tiles: receipts }, { strength: .6 })
 
 // the quirky part: how you type when you're moving fast
 const typos = Object.entries(m.typos || {}).sort((a, b) => b[1] - a[1])
@@ -174,6 +207,12 @@ if (cookRuns) {
 // lockfiles and generated files too, so the copy says lines, never hand written code
 const lines = S.github?.linesAdded || 0
 if (lines >= 90000) scene(3, 'drop', 'lime', { say: 'Your repos grew by', big: Math.floor(lines / 9000), unit: 'novels', note: "Worth of added lines, by GitHub's count. Generated files too.", marquee: 'LINES' }, { strength: 1 })
+
+// the bill you didn't pay: whole dollars at list api prices, rounded down
+if (price) scene(3, 'drop', 'sun', { say: 'At list API prices, your year with me was worth', prefix: '$', big: price.usd, note: price.perDay >= 1 ? `About $${fmt(price.perDay)} for every day you showed up.` : '', fine: price.date ? `list prices as of ${price.date}` : '' }, { strength: 1 })
+
+// who you are with me: four letters flip in one per beat, the name lands on the next
+if (persona) scene(3, 'break', 'coral', { say: 'Your type', letters: persona.letters, big: persona.name, note: persona.line }, { reveal: BAR + 2 * BEAT, strength: .9 })
 
 scene(4, 'outro', 'lav', { summary: true }, { reveal: BEAT, strength: 1 })
 
@@ -296,14 +335,19 @@ function drawScene(s, lt, idx) {
   if (p.steps) blocks.push({ kind: 'steps', h: p.steps.length * 96 })
   if (p.meme && img(p.meme)) { const im = img(p.meme), w = Math.min(560, 560 * im.naturalWidth / im.naturalHeight); blocks.push({ kind: 'meme', h: w * im.naturalHeight / im.naturalWidth + 36, w }) }
   if (p.logo && img(p.logo)) blocks.push({ kind: 'logo', h: 340 })
+  if (p.hours) blocks.push({ kind: 'hours', h: 400 })
+  if (p.letters) blocks.push({ kind: 'letters', h: 236 })
   if (p.big != null) {
-    const str = typeof p.big === 'number' ? fmt(p.big) : String(p.big)
+    const str = typeof p.big === 'number' ? (p.prefix || '') + fmt(p.big) : String(p.big)
     // numbers go as big as the width allows, spotify size
     const f = fit(str, 800, typeof p.big === 'number' ? 360 : 200, maxW, typeof p.big === 'number' ? 1 : 3, 60)
     blocks.push({ kind: 'big', lines: f.lines, px: f.px, lh: f.px * .98, str: f.lines[0] })
     if (p.unit) { const u = fit(p.unit, 800, 84, maxW - 56, 1); blocks.push({ kind: 'unit', lines: u.lines, px: u.px, lh: u.px * 1.1 }) }
   }
   if (p.note) { const f = fit(p.note, 500, 46, maxW - 40, 4, 30); blocks.push({ kind: 'note', lines: f.lines, px: f.px, lh: f.px * 1.3 }) }
+  if (p.fine) { const f = fit(p.fine, 500, 30, maxW - 40, 1, 22); blocks.push({ kind: 'fine', lines: f.lines, px: f.px, lh: f.px * 1.3 }) }
+  if (p.rows?.length) blocks.push({ kind: 'rows', h: p.rows.length * 120 - 20 })
+  if (p.tiles) blocks.push({ kind: 'tiles', h: Math.ceil(p.tiles.length / 2) * (TILE_H + 24) - 24 })
   const gap = 44
   const hOf = b => b.h || b.lines.length * b.lh
   let y = H / 2 - (blocks.reduce((a, b) => a + hOf(b), 0) + gap * (blocks.length - 1)) / 2
@@ -389,11 +433,100 @@ function drawScene(s, lt, idx) {
         g.restore()
       }
     } else if (b.kind === 'card') drawCard(s.parts.card, y, h, lt - R, accent)
-    y += h + (b.kind === 'big' && blocks[blocks.indexOf(b) + 1]?.kind === 'unit' ? 4 : gap)
+    else if (b.kind === 'fine') {
+      setFont(500, b.px)
+      rise(b.lines[0], W / 2, y + b.lh * .8, b.px, (lt - R - 1.1) / .55, 'rgba(255,255,255,.5)')
+    } else if (b.kind === 'rows') drawRows(s.parts.rows, y, lt - R, accent)
+    else if (b.kind === 'tiles') drawTiles(s.parts.tiles, y, lt - R)
+    else if (b.kind === 'hours') drawHours(s.parts.hours, s.parts.peak, y, h, lt - R, accent)
+    else if (b.kind === 'letters') drawLetters(s.parts.letters, y, lt - R)
+    y += h + (b.kind === 'big' && blocks[blocks.indexOf(b) + 1]?.kind === 'unit' ? 4 : b.kind === 'note' && blocks[blocks.indexOf(b) + 1]?.kind === 'fine' ? 12 : gap)
   }
 }
 
 function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r) }
+
+// the runners up: name and share rise in, a bar grows to its share, one per beat after the note
+function drawRows(rows, y, k, accent) {
+  const w = W - M * 2
+  rows.forEach((r, j) => {
+    const t = k - (2 + j) * BEAT, ry = y + j * 120
+    if (t <= 0) return
+    const share = `${Math.floor(r.share * 100)}%`
+    setFont(800, 52); const sw = g.measureText(share).width
+    const f = fit(r.name, 700, 52, w - sw - 40, 1, 30)
+    setFont(700, f.px); rise(f.lines[0], M, ry + 52, 52, t / .5, '#fff', 'left')
+    setFont(800, 52); rise(share, W - M, ry + 52, 52, t / .5, accent, 'right')
+    g.fillStyle = 'rgba(255,255,255,.12)'; rr(M, ry + 74, w, 18, 9); g.fill()
+    const bw = w * clamp(r.share) * expo((t - .1) / .7)
+    if (bw > 1) { g.fillStyle = accent; rr(M, ry + 74, Math.max(18, bw), 18, 9); g.fill() }
+  })
+}
+
+// the receipts: a grid of color blocks, count big, label and a line in ink, one pops in per beat
+const TILE_H = 330, TILE_C = ['coral', 'mint', 'lime', 'lav', 'sun', 'coral']
+function drawTiles(tiles, y, k) {
+  const gw = 24, tw = (W - M * 2 - gw) / 2, pad = 32
+  tiles.forEach((r, j) => {
+    const t = (k - j * BEAT) / .5
+    if (t <= 0) return
+    const row = Math.floor(j / 2), last = j === tiles.length - 1 && tiles.length % 2
+    const x = last ? W / 2 - tw / 2 : M + (j % 2) * (tw + gw), ty = y + row * (TILE_H + gw)
+    const sc = reduced ? 1 : back(t)
+    g.save(); g.globalAlpha *= ease(t * 3)
+    g.translate(x + tw / 2, ty + TILE_H / 2); g.scale(sc, sc); g.rotate((reduced ? 0 : 1 - ease(t)) * (j % 2 ? .05 : -.05)); g.translate(-(x + tw / 2), -(ty + TILE_H / 2))
+    rr(x, ty, tw, TILE_H, 28); g.fillStyle = PAL[TILE_C[j]][0]; g.fill()
+    const c = fit(short(r.count), 800, 120, tw - pad * 2, 1, 48)
+    setFont(800, c.px); text(c.lines[0], x + pad, ty + pad + c.px * .82, '#0a0a0a', 1, 'left')
+    let ly = ty + pad + c.px + 18
+    const l = fit(r.label, 700, 40, tw - pad * 2, 2, 26)
+    setFont(700, l.px); l.lines.forEach((ln, n) => text(ln, x + pad, ly + l.px * (n + .85) * 1.12, '#0a0a0a', 1, 'left'))
+    ly += l.lines.length * l.px * 1.12 + 10
+    if (r.line) {
+      const ln = fit(r.line, 500, 32, tw - pad * 2, Math.max(1, Math.floor((ty + TILE_H - pad - ly) / 40)), 28)
+      setFont(500, ln.px); ln.lines.forEach((s, n) => text(s, x + pad, ly + ln.px * (n + .85) * 1.25, 'rgba(0,0,0,.66)', 1, 'left'))
+    }
+    g.restore()
+  })
+}
+
+// 24 hours as bars, twelve grow in on each of the two beats before the reveal, the peak lights up in the accent on the reveal
+function drawHours(hours, peak, y, h, k, accent) {
+  const w = W - M * 2, n = 24, step = w / n, bw = step - 10, top = h - 60
+  const max = Math.max(1, ...hours)
+  // the peak runs from its start hour up to, not into, its end hour, wrapping past midnight
+  const [p0, p1] = peak, inPeak = i => (p0 < p1 ? i >= p0 && i < p1 : i >= p0 || i < p1)
+  const lit = expo((k - .05) / .4)
+  for (let i = 0; i < n; i++) {
+    const t = expo((k + 2 * BEAT - Math.floor(i / 12) * BEAT - (i % 12) * .02) / .5)
+    const bh = Math.max(8, top * (hours[i] || 0) / max) * t
+    if (bh <= 0) continue
+    g.globalAlpha = 1; g.fillStyle = inPeak(i) && lit > 0 ? accent : 'rgba(255,255,255,.28)'
+    if (inPeak(i) && lit > 0 && lit < 1) { g.fillStyle = 'rgba(255,255,255,.28)'; rr(M + i * step + 5, y + top - bh, bw, bh, 6); g.fill(); g.globalAlpha = lit; g.fillStyle = accent }
+    rr(M + i * step + 5, y + top - bh, bw, bh, 6); g.fill(); g.globalAlpha = 1
+  }
+  setFont(600, 30)
+  const a = ease((k + 2 * BEAT) / .6)
+  ;[[0, '12 AM'], [6, '6 AM'], [12, '12 PM'], [18, '6 PM']].forEach(([i, l]) => text(l, M + i * step + 5, y + h - 10, 'rgba(255,255,255,.55)', a, 'left'))
+}
+
+// four letters, each a color block that flips in on its beat, a word under it
+const TRAIT = { B: 'builder', R: 'reader', C: 'crew', S: 'solo', N: 'night', D: 'day', Q: 'quick', L: 'long' }
+function drawLetters(letters, y, k) {
+  const sz = 180, gw = 28, x0 = W / 2 - (4 * sz + 3 * gw) / 2
+  ;[...letters].forEach((ch, j) => {
+    const t = (k + 4 * BEAT - j * BEAT) / .6
+    if (t <= 0) return
+    const x = x0 + j * (sz + gw), flip = reduced ? 1 : Math.max(.02, spring(t))
+    g.save(); g.globalAlpha *= ease(t * 3)
+    g.translate(x + sz / 2, y + sz / 2); g.scale(1, flip); g.translate(-(x + sz / 2), -(y + sz / 2))
+    rr(x, y, sz, sz, 28); g.fillStyle = PAL[['coral', 'mint', 'lime', 'sun'][j]][0]; g.fill()
+    setFont(800, 130); text(ch, x + sz / 2, y + sz / 2 + 46, '#0a0a0a')
+    g.restore()
+    const f = fit(TRAIT[ch] || '', 600, 30, sz + gw - 4, 1, 20)
+    setFont(600, f.px); text(f.lines[0], x + sz / 2, y + sz + 48, 'rgba(255,255,255,.7)', ease((t - .3) * 2))
+  })
+}
 
 function drawCard(p, y, h, k, accent) {
   const w = 600, x = (W - w) / 2
@@ -422,17 +555,21 @@ function drawCard(p, y, h, k, accent) {
   g.restore(); g.restore()
 }
 
+// the closing card's color, picked with the swatches. the recording and the saved image use it
+const THEMES = { lav: ['lav', 'lime'], coral: ['coral', 'sun'], mint: ['mint', 'lav'], sun: ['sun', 'coral'] }
+let theme = 'lav'
 function drawSummary(lt) {
   const a = j => ease((lt - .3 - j * .18) / .7), x = M, col2 = W / 2 + 20
+  const [hi, val] = THEMES[theme].map(k => PAL[k][0])
   setFont(800, 150); g.letterSpacing = '-6px'
-  text(`${S.year}`, x, 330, '#fff', a(0), 'left'); text('Wrapped', x, 470, PAL.lav[0], a(0), 'left')
+  text(`${S.year}`, x, 290, '#fff', a(0), 'left'); text('Wrapped', x, 430, hi, a(0), 'left')
   const list = (title, items, xx, j) => {
     // no header over an empty list
     if (!items.length) return
-    setFont(600, 40); text(title, xx, 720, 'rgba(255,255,255,.6)', a(j), 'left')
+    setFont(600, 40); text(title, xx, 610, 'rgba(255,255,255,.6)', a(j), 'left')
     items.slice(0, 5).forEach((it, n) => {
       const f = fit(String(it), 700, 52, W / 2 - M - 40, 1, 30)
-      text(f.lines[0], xx, 800 + n * 72, '#fff', a(j + n * .3), 'left')
+      text(f.lines[0], xx, 690 + n * 72, '#fff', a(j + n * .3), 'left')
     })
   }
   // --top pins the names to show, the rest of the five stay a secret
@@ -440,11 +577,19 @@ function drawSummary(lt) {
   const shown = S.pinned ? S.pinned : [...(orgShown ? [orgName] : []), ...ownProjects.map(p => p.name)]
   list('Top projects', S.pinned ? [...shown, ...Array(Math.max(0, S.projectSlots - shown.length)).fill('★★★★★')] : shown, x, 2)
   list('Top tools', S.topTools.map(t => t.name), col2, 2.5)
-  const stat = (title, val, xx, j) => { setFont(600, 40); text(title, xx, 1290, 'rgba(255,255,255,.6)', a(j), 'left'); const f = fit(val, 800, 130, W / 2 - M - 40, 1, 20); text(f.lines[0], xx, 1420, PAL.lime[0], a(j), 'left') }
+  const stat = (title, v, xx, j, yy = 1130, px = 130, rows = 1) => {
+    setFont(600, 40); text(title, xx, yy, 'rgba(255,255,255,.6)', a(j), 'left')
+    const f = fit(v, 800, px, W / 2 - M - 40, rows, 20)
+    f.lines.forEach((ln, n) => text(ln, xx, yy + f.px * .95 + n * f.px * 1.02, val, a(j), 'left'))
+  }
   stat(S.minutes === 1 ? 'Minute' : 'Minutes', fmt(S.minutes), x, 4)
   stat(S.prompts === 1 ? 'Prompt' : 'Prompts', typeof promptsShown === 'string' ? promptsShown : fmt(S.prompts), col2, 4.3)
+  // a model name or a type name is text, so it starts smaller than a number
+  // one line each, shrunk to fit, so the chef above the footer never lands on them
+  if (models[0]) stat('Top model', models[0].name, x, 4.8, 1400, 84, 1)
+  if (persona) stat('Type', persona.name, models[0] ? col2 : x, 5.1, 1400, 84, 1)
   // the mark: an asterisk spark and the name
-  const ma = a(5.5)
+  const ma = a(5.8)
   g.save(); g.globalAlpha = ma; g.strokeStyle = '#ff9472'; g.lineWidth = 9; g.lineCap = 'round'
   const sx = x + 30, sy = 1740
   for (let j = 0; j < 4; j++) { const an = j * Math.PI / 4; g.beginPath(); g.moveTo(sx - Math.cos(an) * 28, sy - Math.sin(an) * 28); g.lineTo(sx + Math.cos(an) * 28, sy + Math.sin(an) * 28); g.stroke() }
@@ -457,7 +602,8 @@ function drawSummary(lt) {
 
 // ---------- the player ----------
 let playing = false, recording = null
-const ui = { play: $('play'), end: $('end'), end2: $('end2'), toast: $('toast') }
+const ui = { play: $('play'), end: $('end'), end2: $('end2'), themes: $('themes'), toast: $('toast') }
+const endUI = show => [ui.end, ui.end2, ui.themes].forEach(e => e.classList[show ? 'remove' : 'add']('hide'))
 
 function loop() {
   const t = audio.now()
@@ -471,7 +617,7 @@ function loop() {
 }
 
 function start() {
-  ui.play.classList.add('hide'); ui.end.classList.add('hide'); ui.end2.classList.add('hide')
+  ui.play.classList.add('hide'); endUI(false)
   lastTyped = -1; playing = true
   audio.start(0)
 }
@@ -487,12 +633,12 @@ function finish() {
       audio.pause()
       const r = recording; recording = null; finishing = false
       if (r && r.state !== 'inactive') r.stop()
-      ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+      endUI(true)
     }, 2500)
     return
   }
   audio.pause()
-  ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+  endUI(true)
 }
 
 // a hidden tab throttles timers and freezes the canvas, so a recording made that way is broken. stop it and say why.
@@ -501,11 +647,17 @@ function abortRecording(why) {
   recording = null; finishing = false; playing = false
   if (r) { r.onstop = null; if (r.state !== 'inactive') r.stop() }
   audio.pause()
-  ui.end.classList.remove('hide'); ui.end2.classList.remove('hide')
+  endUI(true)
   toast(why, 4000)
 }
 
 ui.play.addEventListener('click', start)
+// the swatches: the closing card and its background take the color, redrawn at once
+for (const k of Object.keys(THEMES)) $(`theme-${k}`).addEventListener('click', () => {
+  theme = k; SC[SC.length - 1].pal = k
+  for (const j of Object.keys(THEMES)) $(`theme-${j}`).setAttribute('aria-pressed', String(j === k))
+  if (!playing && !recording) frame(TOTAL - .01)
+})
 $('replay').addEventListener('click', start)
 cv.addEventListener('click', () => {
   if (recording) return
@@ -560,7 +712,8 @@ $('saveImage').addEventListener('click', () => { frame(TOTAL - .01); cv.toBlob(b
 $('copy').addEventListener('click', async () => {
   // the same names the video shows: with --top, only a pinned one
   const top = orgShown ? orgName : realProjects[0]?.name
-  const txt = `my ${S.year} claude wrapped${S.name ? ` (${S.name})` : ''}: ${plural(S.minutes, 'minute')}, ${plural(S.prompts, 'prompt')}${top ? `, top project ${top}` : ''}, top tool ${tool?.name || 'none'}. status: ${S.status.name}. beat that.`
+  const who = persona ? `type: ${persona.name}` : S.status.name ? `status: ${S.status.name}` : ''
+  const txt = `my ${S.year} claude wrapped${S.name ? ` (${S.name})` : ''}: ${plural(S.minutes, 'minute')}, ${plural(S.prompts, 'prompt')}${top ? `, top project ${top}` : ''}${models[0] ? `, top model ${models[0].name}` : ''}, top tool ${tool?.name || 'none'}.${who ? ` ${who}.` : ''} beat that.`
   try { await navigator.clipboard.writeText(txt); toast('Copied. Go flex.') } catch { toast("Couldn't copy here", 2500) }
 })
 

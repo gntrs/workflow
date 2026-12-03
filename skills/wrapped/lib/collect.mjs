@@ -53,13 +53,36 @@ function typedByHuman(o, text, isSubagent) {
   return true
 }
 
-const emptyRecords = () => ({ prompts: [], slash: [], events: [], tools: [], models: [], interrupts: [], sources: { transcripts: 0, history: 0 } })
+const emptyRecords = () => ({ prompts: [], slash: [], events: [], tools: [], models: [], usage: [], interrupts: [], sources: { transcripts: 0, history: 0 } })
+
+// `git commit`, `git -C dir commit`, `git -c k=v commit --amend`, inside a && chain too. never `git commit-tree` or `echo git commit`
+const GIT_COMMIT = /(?:^|[;&|(\n]\s*)(?:\w+=\S*\s+)*git(?:\s+-(?:C|c)\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--?[\w-]+(?:=\S+)?)*\s+commit(?![\w-])/
+export const isGitCommit = cmd => typeof cmd === 'string' && GIT_COMMIT.test(cmd)
+
+const tokens = n => (Number.isFinite(Number(n)) && Number(n) > 0 ? Math.floor(Number(n)) : 0)
+// every token type a response was billed for. cache writes split by lifetime when the log has the split,
+// else all of cache_creation_input_tokens is a 5 minute write, the default and the cheaper one
+export function usageOf(u) {
+  if (!u || typeof u !== 'object') return null
+  const cc = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null
+  const split = cc && ('ephemeral_5m_input_tokens' in cc || 'ephemeral_1h_input_tokens' in cc)
+  return {
+    input: tokens(u.input_tokens),
+    write5m: split ? tokens(cc.ephemeral_5m_input_tokens) : tokens(u.cache_creation_input_tokens),
+    write1h: split ? tokens(cc.ephemeral_1h_input_tokens) : 0,
+    read: tokens(u.cache_read_input_tokens),
+    output: tokens(u.output_tokens),
+  }
+}
 
 export function collect(claudeDir) {
   const transcripts = walk(path.join(claudeDir, 'projects'))
   const records = emptyRecords()
   records.sources.transcripts = transcripts.length
 
+  // a streamed answer is written as one line per content block, each with the same message id and usage.
+  // one answer is one bill, so it counts once
+  const billed = new Map()
   for (const file of transcripts) {
     const isSubagent = file.includes(`${path.sep}subagents${path.sep}`)
     for (const o of jsonLines(file)) {
@@ -82,10 +105,21 @@ export function collect(claudeDir) {
         // agents working while you wait is time spent with claude too
         records.events.push({ t, session })
         if (m.model && m.model !== '<synthetic>') records.models.push({ t, model: m.model, out: Number(m.usage?.output_tokens) || 0 })
+        const u = m.model && m.model !== '<synthetic>' && !o.isApiErrorMessage ? usageOf(m.usage) : null
+        if (u) {
+          const id = m.id || o.requestId || null
+          const rec = { t, id, session, model: String(m.model), speed: m.usage.speed === 'fast' ? 'fast' : 'standard', ...u }
+          const prev = id && billed.get(id)
+          // the copies carry the same usage. if one ever differs, the fuller one is the final count
+          if (!prev) { if (id) billed.set(id, rec); records.usage.push(rec) } else if (rec.output > prev.output) Object.assign(prev, rec)
+        }
         for (const b of Array.isArray(m.content) ? m.content : []) {
           if (b?.type !== 'tool_use') continue
           const skill = b.name === 'Skill' ? b.input?.skill : null
-          records.tools.push({ t, id: b.id || null, name: b.name, skill: typeof skill === 'string' ? skill : null })
+          const tool = { t, id: b.id || null, name: b.name, skill: typeof skill === 'string' ? skill : null }
+          // only the fact that a commit ran, never its message
+          if (b.name === 'Bash' && isGitCommit(b.input?.command)) tool.commit = true
+          records.tools.push(tool)
         }
       }
     }
@@ -191,9 +225,9 @@ export function merge(list) {
   const out = emptyRecords()
   // the same machine sent twice must not count twice
   const seen = new Set()
-  const key = (k, x) => k === 'prompts' || k === 'events' || k === 'slash' ? `${k}|${x.session}|${x.t}` : k === 'tools' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.name}|${Math.random()}`) : k === 'models' ? `${k}|${x.t}|${x.model}|${x.out}` : `${k}|${x.t}`
+  const key = (k, x) => k === 'prompts' || k === 'events' || k === 'slash' ? `${k}|${x.session}|${x.t}` : k === 'tools' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.name}|${Math.random()}`) : k === 'models' ? `${k}|${x.t}|${x.model}|${x.out}` : k === 'usage' ? (x.id ? `${k}|${x.id}` : `${k}|${x.t}|${x.model}|${x.input}|${x.output}`) : `${k}|${x.t}`
   for (const r of list) {
-    for (const k of ['prompts', 'slash', 'events', 'tools', 'models', 'interrupts']) for (const x of r[k] || []) { const id = key(k, x); if (seen.has(id)) continue; seen.add(id); out[k].push(x) }
+    for (const k of ['prompts', 'slash', 'events', 'tools', 'models', 'usage', 'interrupts']) for (const x of r[k] || []) { const id = key(k, x); if (seen.has(id)) continue; seen.add(id); out[k].push(x) }
     out.sources.transcripts += r.sources?.transcripts || 0
     out.sources.history += r.sources?.history || 0
   }

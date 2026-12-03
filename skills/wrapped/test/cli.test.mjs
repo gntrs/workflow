@@ -7,8 +7,8 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { render, playerData, readExport, checkMachines, resolvePinned, openFile } from '../wrapped.mjs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { render, playerData, readExport, checkMachines, resolvePinned, openFile, isMain } from '../wrapped.mjs'
 import { activeMinutes } from '../lib/stats.mjs'
 import { firstClaudeCommit, orgWork } from '../lib/github.mjs'
 
@@ -30,7 +30,11 @@ function stats(over = {}) {
     topProjects: [{ rank: 1, name: 'alpha', prompts: 600, share: 0.995 }, { rank: 2, name: 'beta', prompts: 200, share: 0.2 }, { rank: 3, name: '~ home', prompts: 100, share: 0.1 }],
     topTools: [{ name: 'Bash', count: 500 }, { name: 'Edit', count: 300 }],
     topSkills: [{ name: 'cook', count: 12 }, { name: 'secretskill', count: 3 }],
-    topModels: [{ name: 'Opus 5.5', share: 1 }],
+    topModels: [{ id: 'claude-secretmodelid', name: 'Opus 5.5', share: 0.976 }, { id: 'x', name: 'Sonnet 5', share: 0.02 }, { id: 'y', name: 'Haiku 5', share: 0.004 }],
+    price: { usd: 12345.9, perDay: 102.7, date: '2026-12-01', unpriced: ['secretunpriced'] },
+    type: { letters: 'BCNQ', name: 'The Night Shift Architect', line: 'You build at night and you build fast.' },
+    receipts: [{ key: 'secretkey', count: 41, label: 'Late nights', line: 'Prompts after 2 AM.' }, { key: 'k2', count: 12000, label: 'Tests run', line: 'Green before you shipped.' }, { key: 'k3', count: 7, label: 'Rewrites', line: 'Started over, came back better.' }],
+    clock: { label: 'Night Builder', peak: [22, 1] },
     toolCalls: 800, agentsSpawned: 30, outputTokens: 123456,
     mouth: { swears: 25, please: 3, thanks: 4, typos: { jsut: 6 }, topWords: [{ word: 'secretword', count: 9 }] },
     status: { name: 'Married', line: 'married to /Users/me/code/secretpath' },
@@ -41,7 +45,7 @@ function stats(over = {}) {
 const github = (over = {}) => ({
   login: 'secretlogin', total: 1500, commits: 900, prs: 40, privateCount: 300, activeDays: 200, best: { date: '2026-03-01', count: 40 }, streak: 20, months: Array(12).fill(0),
   topRepos: [{ name: 'publicrepo', commits: 10 }], reposCreated: 4, reposTouched: 9, linesAdded: 95000, rateLimited: false,
-  orgs: [{ name: 'crew', avatar: 'https://avatars.example/crew.png', commits: 400, repos: [{ name: 'privateorgrepo', commits: 300 }, { name: 'beta', commits: 100 }] }],
+  orgs: [{ name: 'orgco', avatar: 'https://avatars.example/orgco.png', commits: 400, repos: [{ name: 'privateorgrepo', commits: 300 }, { name: 'beta', commits: 100 }] }],
   firstClaudeCommit: { date: '2026-02-08T10:00:00Z', label: 'Feb 8', repo: 'side-project', via: 'claude' },
   ...over,
 })
@@ -79,7 +83,7 @@ function player(data) {
   const frames = []
   for (let t = 0; t < TOTAL; t += 0.25) { log.length = 0; frame(t); frames.push(...log) }
   log.length = 0; frame(TOTAL - 0.01); const end = [...log]
-  return { html, SC, frames, end, all: [...frames, ...end], copy: async () => { await els.copy.listeners.click(); return copied.at(-1) } }
+  return { html, SC, frames, end, all: [...frames, ...end], copy: async () => { await els.copy.listeners.click(); return copied.at(-1) }, click: id => els[id].listeners.click() }
 }
 // the drawn box of a string, by its alignment. the marquee band is meant to run off the edge, it is drawn at .1 alpha
 const box = d => (d.align === 'center' ? [d.x - d.w / 2, d.x + d.w / 2] : d.align === 'right' ? [d.x - d.w, d.x] : [d.x, d.x + d.w])
@@ -101,7 +105,7 @@ test('github: the first claude commit in a private repo keeps its date, never it
 test('player data: only the fields the template reads, no login, repo names, prompt text, words, paths or other orgs', () => {
   const s = stats({ github: github({ orgs: [github().orgs[0], { name: 'secondorg', commits: 5, repos: [{ name: 'x', commits: 5 }] }], firstClaudeCommit: { ...github().firstClaudeCommit, repo: null } }), name: 'Sam' })
   const html = render(playerData(s), TEMPLATE)
-  for (const secret of ['secretlogin', 'privateorgrepo', 'secretprompttext', 'secretword', 'secretpath', 'secretbook', 'secretskill', 'publicrepo', 'avatars.example', 'secondorg', 'side-project', 'Opus'])
+  for (const secret of ['secretlogin', 'privateorgrepo', 'secretprompttext', 'secretword', 'secretpath', 'secretbook', 'secretskill', 'publicrepo', 'avatars.example', 'secondorg', 'side-project', 'secretmodelid', 'secretunpriced', 'secretkey'])
     assert.ok(!html.includes(secret), secret)
   // the allowlist and the template agree, field for field
   const read = new Set([...TEMPLATE.matchAll(/\bS\.(\w+)/g)].map(m => m[1]))
@@ -120,7 +124,7 @@ test('--private: one pass, names aliased, the org repo still known as the org so
   assert.equal(d.github.orgs[0].name, 'your org')
   assert.equal(d.github.firstClaudeCommit.repo, null)
   const json = JSON.stringify(d)
-  for (const secret of ['alpha', 'beta', 'crew', 'secretlogin', 'side-project']) assert.ok(!json.includes(secret), secret)
+  for (const secret of ['alpha', 'beta', 'orgco', 'secretlogin', 'side-project']) assert.ok(!json.includes(secret), secret)
   const list = player(d).end.map(x => x.s)
   assert.ok(list.includes('your org') && list.includes('project A') && !list.includes('project B'), list.join('|'))
   assert.deepEqual(playerData(stats({ pinned: ['alpha'] }), { private: true }).pinned, ['★★★★★'])
@@ -242,7 +246,7 @@ test('--top: a made up name is dropped with a warning, stars only fill up to the
   const s = stats()
   Object.defineProperty(s, '_projects', { value: { alpha: 600, beta: 200, '~ home': 100 }, enumerable: false })
   assert.deepEqual(resolvePinned(['ALPHA', 'Made Up Co', 'alpha'], s), { kept: ['alpha'], unknown: ['Made Up Co'] })
-  assert.deepEqual(resolvePinned(['crew'], { ...s, github: github({ orgs: [{ ...github().orgs[0], name: 'thecrew' }] }) }).kept, ['thecrew'])
+  assert.deepEqual(resolvePinned(['orgco'], { ...s, github: github({ orgs: [{ ...github().orgs[0], name: 'theorgco' }] }) }).kept, ['theorgco'])
   // two real projects, no org: one name and one star, never five
   const d = playerData({ ...s, _projects: undefined, pinned: ['alpha'] })
   assert.equal(d.projectSlots, 2)
@@ -316,15 +320,15 @@ test('--top: a project or org that was not pinned is not in the file, not on scr
   assert.deepEqual(d.topProjects.map(p => p.name), ['beta'])
   assert.equal(d.github.orgs[0].name, null)
   const p = player(d)
-  assert.ok(!/alpha|crew/.test(p.html.slice(p.html.indexOf('const DATA'), p.html.indexOf('const ASSETS'))))
-  assert.ok(!/alpha|crew/.test(words(p.all)), words(p.all))
+  assert.ok(!/alpha|orgco/.test(p.html.slice(p.html.indexOf('const DATA'), p.html.indexOf('const ASSETS'))))
+  assert.ok(!/alpha|orgco/.test(words(p.all)), words(p.all))
   assert.ok(words(p.all).includes('beta'))
   const copy = await p.copy()
-  assert.match(copy, /top project beta/); assert.ok(!/alpha|crew/.test(copy))
+  assert.match(copy, /top project beta/); assert.ok(!/alpha|orgco/.test(copy))
   // a pinned project is never called the main build, it may not be
   assert.ok(!p.SC.some(s => s.parts.say === 'Your main build'))
   // pinning the org by name shows it, "the" in front or not
-  assert.equal(playerData(stats({ github: github({ orgs: [{ ...github().orgs[0], name: 'thecrew' }] }), pinned: ['crew'] })).github.orgs[0].name, 'thecrew')
+  assert.equal(playerData(stats({ github: github({ orgs: [{ ...github().orgs[0], name: 'theorgco' }] }), pinned: ['orgco'] })).github.orgs[0].name, 'theorgco')
 })
 
 test('no --top: the build scene, the closing card and the copy name the real projects', async () => {
@@ -427,4 +431,116 @@ test('github: a repo without a private flag is treated as private, its name neve
   const hit = JSON.stringify([{ repository: { name: 'unknown-vis' }, commit: { committer: { date: '2026-03-15T12:00:00Z' } } }])
   assert.equal(firstClaudeCommit('me', 2026, () => hit).repo, null)
   assert.equal(firstClaudeCommit('me', 2026, () => hit).label, 'Mar 15')
+})
+
+// ---------- 9. run through npx or a linked bin ----------
+test('cli: runs when reached through a linked folder, the way npx and a symlinked bin reach it', () => {
+  // a junction needs no admin on windows, a dir symlink works anywhere else
+  const link = path.join(tmp(), 'linked')
+  fs.symlinkSync(path.dirname(CLI), link, process.platform === 'win32' ? 'junction' : 'dir')
+  const r = spawnSync(process.execPath, [path.join(link, 'wrapped.mjs'), '--help'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^claude wrapped/)
+  assert.equal(isMain(path.join(link, 'wrapped.mjs'), pathToFileURL(CLI).href), true)
+  assert.equal(isMain(path.join(link, 'nope.mjs')), false)
+  assert.equal(isMain(undefined), false)
+})
+
+// ---------- 10. the new scenes ----------
+const sceneBy = (p, say) => p.SC.find(x => x.parts.say === say)
+test('new scenes: model, receipts, bill, type and clock, in story order, numbers rounded down', async () => {
+  const p = player(playerData(stats({ github: github() })))
+  const says = p.SC.map(x => x.parts.say)
+  const order = ['You sent me', 'Your Claude clock', 'Your best streak', 'Your top model', 'The receipts', 'At list API prices, your year with me was worth', 'Your type']
+  assert.deepEqual(order.map(x => says.indexOf(x)), [...order.map(x => says.indexOf(x))].sort((a, b) => a - b), says.join(' / '))
+  assert.ok(order.every(x => says.includes(x)), says.join(' / '))
+  // the type sits right before the closing card
+  assert.equal(says.indexOf('Your type'), p.SC.length - 2)
+  // 97.6% is 97%, never 98
+  assert.equal(sceneBy(p, 'Your top model').parts.note, '97% of what I wrote came from it.')
+  // a runner up that floors to 0% is not a row
+  assert.equal(sceneBy(p, 'Your top model').parts.rows.map(r => r.name).join(','), 'Sonnet 5')
+  const all = words(p.all)
+  assert.ok(!all.includes('Haiku 5') && !all.includes('0%'), 'a 0% runner up is never drawn')
+  // a receipt of 7 is under the floor of 10, never a tile
+  assert.ok(!all.includes('Rewrites'))
+  for (const s of ['2%', 'Sonnet 5', 'Late nights', '12K+', 'Prompts after 2 AM.', 'list prices as of 2026-12-01', 'builder', 'crew', 'night', 'quick', '12 AM', '6 PM'])
+    assert.ok(all.includes(s), s)
+  // $12,345.90 is $12,345, $102.70 a day is $102
+  const bill = sceneBy(p, 'At list API prices, your year with me was worth').parts
+  assert.equal(bill.big, 12345); assert.equal(bill.note, 'About $102 for every day you showed up.')
+  assert.ok(p.all.some(d => d.s === '$'), 'the dollar sign slams in with the digits')
+  assert.ok(p.all.some(d => d.s === '5'))
+  assert.equal(sceneBy(p, 'Your Claude clock').parts.big, "You're a Night Builder.")
+  assert.equal(sceneBy(p, 'Your type').parts.big, 'The Night Shift Architect')
+  assert.equal(sceneBy(p, 'Your Claude clock').parts.note, 'Your peak ran from 10 PM to 1 AM.')
+  // the closing card names the top model and the type, the copy text too
+  const end = p.end.map(x => x.s)
+  assert.ok(end.includes('Top model') && end.includes('Opus 5.5') && end.includes('Type') && end.join(' ').includes('The Night Shift Architect'), end.join('|'))
+  const copy = await p.copy()
+  assert.match(copy, /top model Opus 5\.5/); assert.match(copy, /type: The Night Shift Architect\./)
+  assert.deepEqual(offFrame(p.all).map(d => d.s), [])
+})
+
+test('new scenes: each drops out when its data is missing or too thin, nothing estimated', () => {
+  const none = player(playerData(stats({ topModels: undefined, price: undefined, type: undefined, receipts: undefined, clock: undefined })))
+  const says = none.SC.map(x => x.parts.say)
+  for (const s of ['Your top model', 'The receipts', 'Your type', 'Your Claude clock']) assert.ok(!says.includes(s), s)
+  assert.ok(!says.some(s => /list API prices/.test(s || '')))
+  assert.ok(!none.end.some(d => d.s === 'Top model' || d.s === 'Type'))
+  for (const d of none.all) assert.ok(!/NaN|undefined|Infinity|null/.test(d.s), d.s)
+  // under a dollar, one receipt, receipts under 3, a bad type, a broken clock: all skipped
+  const thin = playerData(stats({ price: { usd: 0.99, perDay: 0, date: 'x' }, receipts: [{ count: 9, label: 'a' }, { count: 2, label: 'b' }], type: { letters: 'XYZW', name: 'n', line: '' }, clock: { label: 'owl', peak: [3] }, topModels: [{ id: 'z' }] }))
+  assert.equal(thin.price, null); assert.deepEqual(thin.receipts.map(r => r.label), ['a']); assert.equal(thin.type, null); assert.equal(thin.clock, null); assert.deepEqual(thin.topModels, [])
+  const tp = player(thin).SC.map(x => x.parts.say)
+  assert.ok(!tp.includes('The receipts') && !tp.includes('Your type') && !tp.includes('Your top model'))
+  // a dollar a day or less: the bill shows, the per day line does not
+  const cheap = player(playerData(stats({ price: { usd: 40, perDay: 0.5, date: '2026-12-01' } })))
+  assert.equal(sceneBy(cheap, 'At list API prices, your year with me was worth').parts.note, '')
+  // only fields the template reads: no model id, receipt key or unpriced list
+  const d = playerData(stats())
+  assert.deepEqual(Object.keys(d.topModels[0]).sort(), ['name', 'share'])
+  assert.deepEqual(Object.keys(d.receipts[0]).sort(), ['count', 'label', 'line'])
+  assert.deepEqual(Object.keys(d.price).sort(), ['date', 'perDay', 'usd'])
+  // all of it: never "100%"
+  assert.equal(sceneBy(player(playerData(stats({ topModels: [{ name: 'Opus 5.5', share: 1 }] }))), 'Your top model').parts.note, 'All of what I wrote came from it.')
+})
+
+test('receipts on screen: a count of 9 never shows, 10 does', () => {
+  const r = (count, label) => ({ count, label, line: 'x' })
+  const p = player(playerData(stats({ receipts: [r(9, 'nine'), r(10, 'ten'), r(11, 'eleven')] })))
+  assert.equal(sceneBy(p, 'The receipts').parts.tiles.map(t => t.label).join(','), 'ten,eleven')
+  assert.ok(!words(p.all).includes('nine'))
+  // one tile left after the floor: no receipts scene at all
+  const one = player(playerData(stats({ receipts: [r(9, 'nine'), r(10, 'ten')] })))
+  assert.ok(!one.SC.some(x => x.parts.say === 'The receipts'))
+})
+
+test('clock note: a night builder by share says how many prompts came at night, the peak otherwise', () => {
+  const night = player(playerData(stats({ clock: { label: 'Night Builder', peak: [17, 21], nightPct: 37 } })))
+  assert.equal(sceneBy(night, 'Your Claude clock').parts.big, "You're a Night Builder.")
+  assert.equal(sceneBy(night, 'Your Claude clock').parts.note, '37% of your prompts came between 10 PM and 5 AM.')
+  const eve = player(playerData(stats({ clock: { label: 'Evening Builder', peak: [17, 21], nightPct: 12 } })))
+  assert.equal(sceneBy(eve, 'Your Claude clock').parts.note, 'Your peak ran from 5 PM to 9 PM.')
+})
+
+test('new scenes: long names and six receipts stay inside the frame', () => {
+  const long = 'an-extremely-long-model-name-with-no-spaces-anywhere-at-all-x'
+  const p = player(playerData(stats({
+    topModels: [{ name: long, share: 0.5 }, { name: long + '2', share: 0.3 }, { name: long + '3', share: 0.2 }],
+    type: { letters: 'RSDL', name: 'The Extraordinarily Thorough Long Form Daylight Researcher Of Many Words', line: 'x '.repeat(80) },
+    receipts: Array.from({ length: 8 }, (_, i) => ({ count: 123456789 + i, label: `a really long receipt label number ${i} that keeps going`, line: 'y '.repeat(60) })),
+    clock: { label: 'extraordinarily early morning person who never sleeps at all', peak: [5, 8] },
+    price: { usd: 987654321, perDay: 2705902, date: '2026-12-01' },
+  })))
+  assert.deepEqual(offFrame(p.all).map(d => d.s), [])
+  assert.equal(sceneBy(p, 'The receipts').parts.tiles.length, 6)
+  for (const d of p.all) if (/^[\d,$K+]+…$/.test(d.s)) assert.fail(`a number was cut: ${d.s}`)
+})
+
+test('closing card: a theme swatch recolors the card and its background', () => {
+  const p = player(playerData(stats()))
+  assert.equal(p.SC.at(-1).pal, 'lav')
+  p.click('theme-mint')
+  assert.equal(p.SC.at(-1).pal, 'mint')
 })

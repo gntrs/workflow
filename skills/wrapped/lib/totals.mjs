@@ -1,9 +1,12 @@
 // other machines send counts, not transcripts: what aggregate.mjs wrote, as readTotals in wrapped.mjs lets it through.
 // this folds them into the stats this machine computed from its own logs.
-import { claudeStatus, dayLabel, clockLabel, dayFacts, hourFacts, projectFacts } from './stats.mjs'
+import { claudeStatus, dayLabel, clockLabel, dayFacts, hourFacts, projectFacts, deriveWork } from './stats.mjs'
 
 // totals: [{ host, local?, prompts, words, days: {'YYYY-MM-DD': n}, hours: [24], projects: {name: n},
-//            sessions, minutes, swears, please, thanks, typos: {word: n}, first: { t, project } | null }]
+//            sessions, minutes, swears, please, thanks, typos: {word: n}, first: { t, project } | null,
+//            v3 only: tokens: {bucket: {input, write5m, write1h, read, output}}, edit, read, agents, commits, interrupts,
+//            wrong, wordsHist: {words: prompts} }]
+// a v2 file has no v3 fields: it adds its prompts and hours, and nothing to tokens, tools or the median
 // an entry marked local: true is this machine. its prompts are already inside stats (collect reads the same
 // history.jsonl aggregate.mjs reads), so it adds nothing.
 export function applyTotals(stats, totals) {
@@ -44,6 +47,21 @@ export function applyTotals(stats, totals) {
     stats.firstPrompt = { t: d.toISOString(), day: dayLabel(d), clock: clockLabel(d), text: '', project: t.first.project || 'a project' }
     stats.since = d.toISOString()
   }
+
+  // work, tokens and habits from every machine, then the scenes built on them again
+  const work = stats._work ? structuredClone(stats._work) : { tokens: {}, edit: 0, read: 0, agents: 0, commits: 0, interrupts: 0, wrong: 0, wordsHist: {}, workDays: {}, workSessions: 0 }
+  for (const t of others) {
+    for (const k of ['edit', 'read', 'agents', 'commits', 'interrupts', 'wrong', 'workSessions']) work[k] = (work[k] || 0) + (t[k] || 0)
+    // a day with transcripts on two machines is one day
+    work.workDays = work.workDays || {}
+    for (const [d, n] of Object.entries(t.workDays || {})) work.workDays[d] = (work.workDays[d] || 0) + n
+    for (const [b, n] of Object.entries(t.wordsHist || {})) work.wordsHist[b] = (work.wordsHist[b] || 0) + n
+    for (const [b, x] of Object.entries(t.tokens || {})) {
+      const into = work.tokens[b] || (work.tokens[b] = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 })
+      for (const type of Object.keys(into)) into[type] += x[type] || 0
+    }
+  }
+  deriveWork(stats, work)
 
   const list = Object.entries(projects).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   stats.status = claudeStatus({ prompts: stats.prompts, nightShare: stats.nightShare, avgWords: stats.words / stats.prompts, projects: list })

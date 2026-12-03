@@ -4,13 +4,22 @@ newest first. the installer prints the version it had and the one it wrote.
 
 ## unreleased
 
-`/wrapped` numbers, after a full review against real logs:
+`/wrapped` gets five new scenes and a sharper count:
+
+- **your top model**, with its share of what claude wrote and the next two.
+- **the receipts**: esc mid answer, commits claude made, please, thanks, times you said it was wrong. each only at 10 or more.
+- **the bill you didn't pay**: your year at list api prices, from every token type the logs record, rounded down. it can read low, never high.
+- **your type**: four letters, builder or reader, crew or solo, night or day, quick or long, sixteen names.
+- **your clock**: your hours as bars, and the block you build in.
+- the closing card gets four color themes, a replay button, your top model and type. `npx github:gntrs/workflow` runs it without installing everything. no ranking against other people: there is no data for it.
+
+after a full review against real logs:
 
 - **no inflated counts.** compact summaries and other text you did not type no longer count as prompts (they had tripled words and inflated swears and typos). minutes are one timeline per machine, so parallel sessions no longer stack. a history line without a session id is matched to its transcript instead of counted twice. every shown number rounds down.
 - **each machine counts once.** the same machine through `--merge`, `--device` and `--totals` is refused, matched by its first prompt of the year, not only its hostname. totals files from 1.3.0 (minutes summed per session) and files for another year are refused: run `aggregate.mjs` again.
 - **nothing private in the html.** the player gets an allowlist of the fields it shows. your login, private repo names (a missing private flag counts as private), prompt text and paths never land in the file. `--top` keeps names you did not pin out of every scene and the share text. org forks no longer count.
 - **windows.** `aggregate.mjs --out <file>` writes utf-8 itself, the html opens without a shell (paths with `&` work), long names fit the frame.
-- one font, dead code gone, 65 tests.
+- one font, dead code gone, 87 tests.
 
 ## 1.3.0
 

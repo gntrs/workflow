@@ -613,3 +613,343 @@ test('aggregate: history lines alone count the same as the records collect build
   // two sessions five minutes apart are six minutes of one person, not two separate minutes
   assert.equal(aggregate(lines, { year: 2026, host: 'h' }).minutes, 6)
 })
+
+// work, tokens and habits: topModels, price, type, receipts, clock. every number is what the logs prove
+import { tallyWork, medianOf, personType, peakClock, topModelsOf, priceOf, receiptsOf, TYPES, saysWrong } from '../lib/stats.mjs'
+import { isGitCommit, usageOf } from '../lib/collect.mjs'
+import { costOf, modelName, PRICES_DATE } from '../lib/prices.mjs'
+
+// one billed answer, as claude code writes it: one line per content block, the same id and usage on each
+const usage = (o = {}) => ({ input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0, ...o })
+const answer = (t, id, model, u, blocks = [{ type: 'text', text: 'ok' }], extra = {}) => blocks.map(b => ({ type: 'assistant', timestamp: at(t), sessionId: 's1', requestId: 'req_' + id, message: { id, model, usage: u, content: [b] }, ...extra }))
+const MT = 1e6
+
+test('usage: a streamed answer written as several lines is billed once, by message id or request id', () => {
+  const u = usage({ input_tokens: 10, cache_read_input_tokens: 1000, output_tokens: 500, cache_creation_input_tokens: 300, cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 200 } })
+  const noId = answer('2026-03-01T10:00:20Z', undefined, 'claude-opus-5-5', usage({ output_tokens: 7 }), [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]).map(x => ({ ...x, requestId: 'req_same' }))
+  const dir = fixture({
+    'projects/a/s1.jsonl': [
+      user('2026-03-01T10:00:00Z', 'go'),
+      ...answer('2026-03-01T10:00:10Z', 'msg_1', 'claude-opus-5-5', u, [{ type: 'thinking' }, { type: 'text', text: 'x' }, { type: 'tool_use', id: 'tu1', name: 'Edit', input: {} }]),
+      ...noId,
+      // no usage at all, a synthetic turn and an api error bill nothing
+      { type: 'assistant', timestamp: at('2026-03-01T10:00:30Z'), sessionId: 's1', message: { id: 'msg_x', model: 'claude-opus-5-5', content: [] } },
+      ...answer('2026-03-01T10:00:40Z', 'msg_s', '<synthetic>', usage({ output_tokens: 99 })),
+      ...answer('2026-03-01T10:00:50Z', 'msg_e', 'claude-opus-5-5', usage({ output_tokens: 99 }), undefined, { isApiErrorMessage: true }),
+    ],
+    // the same answer seen again from an agent transcript is still one bill
+    'projects/a/s1/subagents/agent-1.jsonl': answer('2026-03-01T10:00:10Z', 'msg_1', 'claude-opus-5-5', u),
+  })
+  const r = collect(dir)
+  assert.equal(r.usage.length, 2)
+  assert.deepEqual(r.usage.find(x => x.id === 'msg_1'), { t: Date.parse('2026-03-01T10:00:10Z'), id: 'msg_1', session: 's1', model: 'claude-opus-5-5', speed: 'standard', input: 10, write5m: 100, write1h: 200, read: 1000, output: 500 })
+  assert.equal(r.usage.find(x => x.id === 'req_same').output, 7)
+  // merging the same machine twice adds nothing
+  assert.equal(merge([r, r]).usage.length, 2)
+  const s = computeStats(r, { year: 2026 })
+  assert.deepEqual(s.topModels, [{ id: 'claude-opus-5-5', name: 'Opus 5.5', share: 1 }])
+})
+
+test('usage: every token type read, the old single cache write field when the split is missing, junk is zero', () => {
+  assert.deepEqual(usageOf(usage({ input_tokens: 1, cache_creation_input_tokens: 40, cache_read_input_tokens: 3, output_tokens: 4 })), { input: 1, write5m: 40, write1h: 0, read: 3, output: 4 })
+  assert.deepEqual(usageOf({ input_tokens: -5, output_tokens: 'many', cache_read_input_tokens: 2.9, cache_creation: { ephemeral_1h_input_tokens: 6 }, cache_creation_input_tokens: 6 }), { input: 0, write5m: 0, write1h: 6, read: 2, output: 0 })
+  assert.equal(usageOf(null), null)
+  assert.equal(usageOf('x'), null)
+})
+
+test('topModels: top three named models by output tokens, shares of all output, an unknown id never listed but counted', () => {
+  const tk = (output) => ({ input: 0, write5m: 0, write1h: 0, read: 0, output })
+  const m = topModelsOf({ 'claude-opus-5-5': tk(500), 'claude-opus-5-5|fast': tk(100), 'acme-model-9': tk(200), 'claude-fable-5-2': tk(150), 'claude-haiku-4-5-20251001': tk(50), 'claude-sonnet-5-5': tk(0) })
+  assert.deepEqual(m.map(x => [x.id, x.name]), [['claude-opus-5-5', 'Opus 5.5'], ['claude-fable-5-2', 'Fable 5.2'], ['claude-haiku-4-5', 'Haiku 4.5']])
+  // the unknown id's 200 still sits in the total, so the shares are of everything written
+  assert.equal(m[0].share, 600 / 1000)
+  assert.equal(m[1].share, 150 / 1000)
+  assert.deepEqual(topModelsOf({ 'acme-model-9': tk(500) }), [])
+  assert.equal(modelName('claude-haiku-4-5-20251001'), 'Haiku 4.5')
+  assert.equal(modelName('claude-opus-4-6[1m]'), 'Opus 4.6')
+  assert.equal(modelName('claude-opus-9'), 'claude-opus-9')
+  assert.deepEqual(topModelsOf({}), [])
+  assert.deepEqual(topModelsOf({ 'claude-opus-5-5': tk(0) }), [])
+})
+
+test('price: each token type at its own list price, cache writes 5 min and 1 hour apart, floored to whole dollars', () => {
+  // opus 5.5: 4 in, 5 write 5m, 8 write 1h, 0.20 read, 20 out
+  const tokens = { 'claude-opus-5-5': { input: 1 * MT, write5m: 2 * MT, write1h: 1 * MT, read: 10 * MT, output: 1 * MT } }
+  assert.equal(costOf(tokens).usd, 4 + 10 + 8 + 2 + 20)
+  const p = priceOf(tokens, 5)
+  assert.deepEqual(p, { usd: 44, perDay: 8, date: PRICES_DATE, unpriced: [] })
+  // 0.99 dollars is 0, never 1
+  assert.equal(priceOf({ 'claude-opus-5-5': { input: 0, write5m: 0, write1h: 0, read: 0, output: 49500 } }, 1).usd, 0)
+  // zero active days: no division by zero
+  assert.equal(priceOf(tokens, 0).perDay, 0)
+  // an unknown model is named and adds nothing
+  const u = priceOf({ ...tokens, 'acme-model-9': { input: MT, write5m: 0, write1h: 0, read: 0, output: MT } }, 1)
+  assert.equal(u.usd, 44); assert.deepEqual(u.unpriced, ['acme-model-9'])
+  // fast mode doubles every type on the models that list it, a model without a fast price is unpriced
+  assert.equal(costOf({ 'claude-opus-5-5|fast': { input: MT, write5m: 0, write1h: 0, read: 0, output: MT } }).usd, 8 + 40)
+  assert.deepEqual(costOf({ 'claude-haiku-4-5|fast': { input: MT, write5m: 0, write1h: 0, read: 0, output: 0 } }).unpriced, ['claude-haiku-4-5'])
+  // a dated snapshot is priced as its model
+  assert.equal(costOf({ 'claude-haiku-4-5-20251001': { input: MT, write5m: 0, write1h: 0, read: 0, output: 0 } }).usd, 1)
+  assert.deepEqual(priceOf({}, 3), { usd: 0, perDay: 0, date: PRICES_DATE, unpriced: [] })
+})
+
+test('price: a haiku 5.5 request over 100,000 prompt tokens bills at the long prices, counting cache reads and writes', () => {
+  const short = { t: 1, model: 'claude-haiku-5-5', speed: 'standard', input: 1000, write5m: 0, write1h: 0, read: 99000, output: MT }
+  const long = { ...short, read: 99001 }
+  assert.deepEqual(Object.keys(tallyWork([], [short], []).tokens), ['claude-haiku-5-5'])
+  assert.deepEqual(Object.keys(tallyWork([], [long], []).tokens), ['claude-haiku-5-5|long'])
+  // output: 0.50 short, 2.50 long
+  assert.ok(Math.abs(costOf(tallyWork([], [short], []).tokens).usd - (1000 * 0.1 + 99000 * 0.01 + MT * 0.5) / MT) < 1e-9)
+  assert.ok(Math.abs(costOf(tallyWork([], [long], []).tokens).usd - (1000 * 0.5 + 99001 * 0.05 + MT * 2.5) / MT) < 1e-9)
+  // opus has one price at any length
+  assert.deepEqual(Object.keys(tallyWork([], [{ ...long, model: 'claude-opus-5-5' }], []).tokens), ['claude-opus-5-5'])
+})
+
+test('type: all sixteen reachable, each a name and a line, the thresholds on the boundary', () => {
+  const seen = new Set()
+  for (const edit of [1, 0]) for (const agents of [16, 0]) for (const nightShare of [0.3, 0.29]) for (const medianWords of [25, 24]) {
+    const t = personType({ edit, read: 3, agents, sessions: 16, nightShare, medianWords })
+    seen.add(t.letters)
+    assert.equal(t.name, TYPES[t.letters][0]); assert.equal(t.line, TYPES[t.letters][1])
+  }
+  assert.equal(seen.size, 16)
+  assert.equal(new Set(Object.values(TYPES).map(x => x[0])).size, 16)
+  for (const [name, line] of Object.values(TYPES)) { assert.ok(name && line.length <= 70, name); assert.ok(!(name + line).includes(String.fromCharCode(0x2014))) }
+  // a quarter of edits plus reads builds, just under reads
+  assert.equal(personType({ edit: 1, read: 3, agents: 0, sessions: 1, nightShare: 0, medianWords: 0 }).letters[0], 'B')
+  assert.equal(personType({ edit: 1, read: 4, agents: 0, sessions: 1, nightShare: 0, medianWords: 0 }).letters[0], 'R')
+  // no tools and no sessions at all: reader and solo, nothing invented
+  assert.equal(personType({ edit: 0, read: 0, agents: 0, sessions: 0, nightShare: 0, medianWords: 0 }).letters, 'RSDQ')
+  assert.equal(personType({ edit: 0, read: 0, agents: 15, sessions: 16, nightShare: 0, medianWords: 0 }).letters[1], 'S')
+})
+
+test('median words: the lower middle prompt, from a histogram that adds across machines', () => {
+  assert.equal(medianOf({}), 0)
+  assert.equal(medianOf({ 7: 1 }), 7)
+  assert.equal(medianOf({ 3: 1, 40: 1 }), 3)
+  assert.equal(medianOf({ 3: 1, 40: 2 }), 40)
+  assert.equal(medianOf({ 200: 5, 1: 4 }), 200)
+})
+
+test('clock: the busiest four hours, wrapping midnight, a tie to the window centered on the prompts then the earliest, night by share', () => {
+  const h = (map) => Array.from({ length: 24 }, (_, i) => map[i] || 0)
+  assert.deepEqual(peakClock(h({ 23: 5, 0: 5, 1: 5, 2: 5 })), { label: 'Night Builder', peak: [23, 3], nightPct: 0 })
+  // 8 and 9 fit in three windows, the one with them in the middle wins
+  assert.deepEqual(peakClock(h({ 8: 3, 9: 3 })), { label: 'Morning Builder', peak: [7, 11], nightPct: 0 })
+  // 14 sits equally close to the center of 12-16 and 13-17: the earlier one
+  assert.deepEqual(peakClock(h({ 14: 9 })), { label: 'Afternoon Builder', peak: [12, 16], nightPct: 0 })
+  assert.equal(peakClock(h({ 19: 9, 20: 9, 21: 9, 22: 9 })).label, 'Evening Builder')
+  assert.deepEqual(peakClock(h({})), { label: 'Night Builder', peak: [0, 4], nightPct: 0 })
+  // 30% or more of prompts at night is a night builder whatever the peak, the percent floored
+  assert.deepEqual(peakClock(h({ 14: 9 }), 0.3), { label: 'Night Builder', peak: [12, 16], nightPct: 30 })
+  assert.deepEqual(peakClock(h({ 14: 9 }), 0.299), { label: 'Afternoon Builder', peak: [12, 16], nightPct: 29 })
+})
+
+test('commits: a bash call that runs git commit counts, never a message, never git log or commit-tree', () => {
+  for (const c of ['git commit -m "x"', 'cd app && git commit -am wip', 'git -C "my dir" commit', 'git -c user.name=x commit --amend', 'git add .; git commit']) assert.ok(isGitCommit(c), c)
+  for (const c of ['echo git commit', 'git commit-tree abc', 'git log --grep commit', 'gh pr create', null, 42]) assert.ok(!isGitCommit(c), String(c))
+  const dir = fixture({
+    'projects/a/s1.jsonl': [
+      user('2026-03-01T10:00:00Z', 'ship it'),
+      ...answer('2026-03-01T10:00:10Z', 'm1', 'claude-opus-5-5', usage(), [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'git commit -m "secret plan"' } }]),
+      ...answer('2026-03-01T10:00:20Z', 'm2', 'claude-opus-5-5', usage(), [{ type: 'tool_use', id: 'b2', name: 'Bash', input: { command: 'git log' } }]),
+    ],
+  })
+  const r = collect(dir)
+  assert.equal(r.tools.filter(t => t.commit).length, 1)
+  assert.ok(!JSON.stringify(r.tools).includes('secret plan'))
+})
+
+test('wrong: a fixed list of phrases, one per prompt, curly quotes too, never inside another word', () => {
+  assert.ok(saysWrong('That’s wrong, try again'))
+  assert.ok(saysWrong('nope. still broken'))
+  // a bug report is not telling claude it was wrong
+  for (const x of ["it doesn't work", 'it doesnt work', 'still not working', 'this does not work']) assert.ok(!saysWrong(x), x)
+  assert.ok(!saysWrong('networking is hard'))
+  assert.ok(!saysWrong('what is wrong with the build'))
+})
+
+test('receipts: only tiles with ten or more, in their order, no absolutely right tile', () => {
+  const r = receiptsOf({ interrupts: 10, commits: 9, please: 12, thanks: 10, wrong: 11 })
+  assert.deepEqual(r.map(x => [x.key, x.count]), [['interrupts', 10], ['please', 12], ['thanks', 10], ['wrong', 11]])
+  assert.equal(r[0].label, 'times you hit Esc mid answer')
+  assert.equal(r.at(-1).label, 'times you told me I was wrong')
+  for (const x of r) assert.ok(x.line && !/absolutely right/i.test(x.label + x.line))
+  assert.deepEqual(receiptsOf({}), [])
+})
+
+test('computeStats: one prompt and no usage gives empty models, a zero price and a type, never NaN', () => {
+  const dir = fixture({ 'projects/a/s1.jsonl': [user('2026-03-01T23:30:00Z', 'hi')] })
+  const s = computeStats(collect(dir), { year: 2026 })
+  assert.deepEqual(s.topModels, [])
+  assert.deepEqual(s.price, { usd: 0, perDay: 0, date: PRICES_DATE, unpriced: [] })
+  assert.equal(s.type.letters, 'RSNQ')
+  assert.deepEqual(s.receipts, [])
+  assert.deepEqual(s.clock, { label: 'Night Builder', peak: [21, 1], nightPct: 100 })
+  assert.ok(!JSON.stringify(s).includes('_work'))
+})
+
+test('computeStats: work counts come from the year only, interrupts, commits, please and wrong become receipts', () => {
+  const min = (h, m) => new Date(Date.UTC(2026, 2, 1, h, m)).toISOString()
+  const ten = [...Array(10).keys()]
+  const lines = [
+    // ten wrongs and eleven pleases. "doesn't work" is a bug report, not a wrong
+    ...ten.map(i => user(min(9, i), i % 2 ? 'please fix it, still broken' : 'please, that is wrong')),
+    user(min(9, 30), "please, it doesn't work"),
+    ...ten.map(i => user(min(10, i), [{ type: 'text', text: '[Request interrupted by user]' }])),
+    ...ten.flatMap(i => answer(min(11, i), 'c' + i, 'claude-opus-5-5', usage({ output_tokens: 10 }), [{ type: 'tool_use', id: 'cb' + i, name: 'Bash', input: { command: 'git commit -m x' } }])),
+    // last year: neither its tokens nor its commit count
+    ...answer('2025-03-01T10:00:00Z', 'old', 'claude-fable-5-2', usage({ output_tokens: 9999 }), [{ type: 'tool_use', id: 'old1', name: 'Bash', input: { command: 'git commit -m x' } }]),
+  ]
+  const s = computeStats(collect(fixture({ 'projects/a/s1.jsonl': lines })), { year: 2026 })
+  assert.deepEqual(s.receipts.map(x => [x.key, x.count]), [['interrupts', 10], ['commits', 10], ['please', 11], ['wrong', 10]])
+  assert.deepEqual(s.topModels.map(m => m.id), ['claude-opus-5-5'])
+})
+
+test('totals v3: tokens and work counts survive aggregate and readTotals, forged or extra fields are refused or dropped', async () => {
+  const { readTotals } = await import('../wrapped.mjs')
+  const dir = fixture({
+    'projects/a/s1.jsonl': [
+      user('2026-03-01T10:00:00Z', 'go build it, that is wrong'),
+      ...answer('2026-03-01T10:00:10Z', 'm1', 'claude-opus-5-5', usage({ input_tokens: 5, cache_read_input_tokens: 50, output_tokens: 20, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, cache_creation_input_tokens: 3 }),
+        [{ type: 'tool_use', id: 't1', name: 'Edit', input: {} }, { type: 'tool_use', id: 't2', name: 'Read', input: {} }, { type: 'tool_use', id: 't3', name: 'Agent', input: {} }]),
+    ],
+  })
+  const a = aggregate(collect(dir), { year: 2026, host: 'lap' })
+  assert.equal(a.v, 3)
+  assert.deepEqual(a.tokens, { 'claude-opus-5-5': { input: 5, write5m: 1, write1h: 2, read: 50, output: 20 } })
+  assert.deepEqual([a.edit, a.read, a.agents, a.commits, a.interrupts, a.wrong], [1, 1, 1, 0, 0, 1])
+  assert.deepEqual(a.wordsHist, { 6: 1 })
+  // the days and sessions the token logs cover, as counts
+  assert.deepEqual(a.workDays, { '2026-03-01': 1 })
+  assert.equal(a.workSessions, 1)
+  const put = (name, body) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(body)); return f }
+  const ok = readTotals(put('ok.json', { ...a, tokens: { 'claude-opus-5-5': { ...a.tokens['claude-opus-5-5'], dollars: 9e9 } }, usd: 5000 }))
+  assert.deepEqual(ok.tokens, a.tokens)
+  assert.equal(ok.usd, undefined)
+  assert.deepEqual(ok.wordsHist, a.wordsHist)
+  const forged = [
+    ['neg.json', { ...a, commits: -1 }],
+    ['float.json', { ...a, edit: 1.5 }],
+    ['missing.json', { ...a, agents: undefined }],
+    ['wrong.json', { ...a, wrong: 2 }],
+    ['hist.json', { ...a, wordsHist: { 6: 2 } }],
+    ['histkey.json', { ...a, wordsHist: { 999: 1 } }],
+    ['tokarr.json', { ...a, tokens: [] }],
+    ['tokkey.json', { ...a, tokens: { 'bad key with spaces': a.tokens['claude-opus-5-5'] } }],
+    ['toktype.json', { ...a, tokens: { 'claude-opus-5-5': { ...a.tokens['claude-opus-5-5'], output: '9e9' } } }],
+    ['tokmissing.json', { ...a, tokens: { 'claude-opus-5-5': { input: 1 } } }],
+    ['nodays.json', { ...a, workDays: undefined }],
+    ['dayyear.json', { ...a, workDays: { '2025-03-01': 1 } }],
+    ['daykey.json', { ...a, workDays: { 'monday': 1 } }],
+    ['daycount.json', { ...a, workDays: { '2026-03-01': -1 } }],
+    ['nosessions.json', { ...a, workSessions: undefined }],
+  ]
+  for (const [name, body] of forged) assert.throws(() => readTotals(put(name, body)), /not an aggregate/, name)
+  // a v2 file still reads, it simply has no v3 counts
+  const { tokens, edit, read, agents, commits, interrupts, wrong, wordsHist, workDays, workSessions, ...v2 } = a
+  const old = readTotals(put('v2.json', { ...v2, v: 2, tokens: { x: 1 } }))
+  assert.equal(old.prompts, 1)
+  assert.equal(old.tokens, undefined)
+})
+
+test('totals: price, models, type, receipts and clock count every other machine, this machine once', () => {
+  const s = localStats()
+  const t0 = new Date(2026, 10, 1, 10).getTime()
+  assert.equal(s.price.usd, 0)
+  const mac = {
+    ...otherMachine('mac', [['ok', t0 + 86400000], ['ok', t0 + 86400000 + 60000], ['ok', t0 + 86400000 + 120000]].map(([d, t]) => [d, t])),
+    tokens: { 'claude-fable-5-2': { input: 0, write5m: 0, write1h: 0, read: 0, output: 1 * MT }, 'acme-model-9': { input: 0, write5m: 0, write1h: 0, read: 0, output: 1 } },
+    edit: 10, read: 0, agents: 30, commits: 10, interrupts: 12, wrong: 0, wordsHist: { 1: 3 },
+    workDays: { '2026-11-02': 5, '2026-11-03': 1 }, workSessions: 3,
+  }
+  applyTotals(s, [mac])
+  assert.equal(s.price.usd, 40)
+  // over the two days the token logs cover
+  assert.equal(s.price.perDay, 20)
+  assert.deepEqual(s.price.unpriced, ['acme-model-9'])
+  assert.equal(s.topModels[0].name, 'Fable 5.2')
+  // 10 edits and 30 agents over the 3 sessions with token logs: builder, crew. median of 3,3,1,1,1 words is 1
+  assert.equal(s.type.letters, 'BCDQ')
+  assert.deepEqual(s.receipts.map(x => x.key), ['interrupts', 'commits'])
+  assert.equal(s.clock.label, 'Morning Builder')
+  // the same file marked local, and a v2 file, add nothing to the work counts
+  const again = localStats()
+  const { tokens, edit, read, agents, commits, interrupts, wrong, wordsHist, workDays, workSessions, ...v2 } = mac
+  applyTotals(again, [{ ...mac, local: true }, { ...v2, v: 2, host: 'old' }])
+  assert.equal(again.price.usd, 0)
+  assert.deepEqual(again.topModels, [])
+  assert.deepEqual(again.receipts, [])
+})
+
+test('type and clock agree: an evening peak with 37% of prompts at night is N and a Night Builder in both scenes', () => {
+  // 20 prompts at 7 and 8 PM, 12 at 11 PM and 1 AM: the peak is the evening, the night share is 12 / 32
+  const hrs = [...Array(10).fill(19), ...Array(10).fill(20), ...Array(6).fill(23), ...Array(6).fill(1)]
+  const prompts = hrs.map((h, i) => ({ t: Date.UTC(2026, 4, 1 + i, h), session: 's' + i, project: '/x/app', text: 'go' }))
+  const s = computeStats({ prompts, events: prompts.map(p => ({ t: p.t, session: p.session })), tools: [], usage: [], interrupts: [] }, { year: 2026 })
+  assert.equal(s.clock.label, 'Night Builder')
+  assert.equal(s.clock.nightPct, 37)
+  assert.equal(s.type.letters[2], 'N')
+  // 29% at night: day letter and the block's own label
+  const day = peakClock(Array.from({ length: 24 }, (_, i) => (i === 19 || i === 20 ? 10 : 0)), 0.29)
+  assert.equal(day.label, 'Evening Builder')
+  assert.equal(personType({ edit: 0, read: 0, agents: 0, sessions: 0, nightShare: 0.29, medianWords: 0 }).letters[2], 'D')
+})
+
+const tok = (o = {}) => ({ input: 0, write5m: 0, write1h: 0, read: 0, output: 0, ...o })
+const useAt = (t, session, output = MT, model = 'claude-opus-5-5') => ({ t, id: `u${t}${session}`, session, model, speed: 'standard', ...tok({ output }) })
+
+test('price per day: divides by the days with token logs, not every day in history', () => {
+  // 100 days of prompts, token logs on 5 of them: opus output, 1M a day at 20 dollars
+  const prompts = Array.from({ length: 100 }, (_, i) => ({ t: Date.UTC(2026, 0, 1 + i, 12), session: 's' + i, project: '/x/app', text: 'go' }))
+  const usage = [0, 1, 2, 3, 4].map(i => useAt(Date.UTC(2026, 3, 1 + i, 12), 'w'))
+  const s = computeStats({ prompts, events: [], tools: [], usage, interrupts: [] }, { year: 2026 })
+  assert.equal(s.activeDays, 100)
+  assert.equal(s.price.usd, 100)
+  assert.equal(s.price.perDay, 20)
+  // two answers on one day are still one day
+  const twice = computeStats({ prompts, events: [], tools: [], usage: [...usage, useAt(Date.UTC(2026, 3, 1, 15), 'w')], interrupts: [] }, { year: 2026 })
+  assert.equal(twice.price.perDay, 24)
+  // a token log from last year adds no day
+  const old = computeStats({ prompts, events: [], tools: [], usage: [...usage, useAt(Date.UTC(2025, 3, 1, 12), 'w')], interrupts: [] }, { year: 2026 })
+  assert.equal(old.price.perDay, 20)
+})
+
+test('type: the crew letter divides agents by the sessions with token logs, not every session in history', () => {
+  // ten history sessions, two agent calls, token logs in one session: 2 per session, a crew
+  const prompts = Array.from({ length: 10 }, (_, i) => ({ t: Date.UTC(2026, 0, 1 + i, 12), session: 's' + i, project: '/x/app', text: 'go' }))
+  const tools = [0, 1].map(i => ({ t: Date.UTC(2026, 0, 1, 12, i), id: 'a' + i, name: 'Agent' }))
+  const usage = [useAt(Date.UTC(2026, 0, 1, 12), 's0', 10), useAt(Date.UTC(2026, 0, 1, 13), 's0', 10)]
+  const s = computeStats({ prompts, events: [], tools, usage, interrupts: [] }, { year: 2026 })
+  assert.equal(s.sessions, 10)
+  assert.equal(s.type.letters[1], 'C')
+  // the same two agents across three sessions with logs: under one each, solo
+  const spread = computeStats({ prompts, events: [], tools, usage: ['s0', 's1', 's2'].map((x, i) => useAt(Date.UTC(2026, 0, 1 + i, 12), x, 10)), interrupts: [] }, { year: 2026 })
+  assert.equal(spread.type.letters[1], 'S')
+  // no token logs at all: never a crew, never NaN
+  assert.equal(computeStats({ prompts, events: [], tools, usage: [], interrupts: [] }, { year: 2026 }).type.letters[1], 'S')
+})
+
+test('totals: a day with token logs on two machines counts once in the day rate', () => {
+  const t = Date.UTC(2026, 10, 1, 10)
+  const prompts = [{ t, session: 's', project: '/x/app', text: 'go' }]
+  // here: 20 dollars of opus on Nov 1
+  const s = computeStats({ prompts, events: [], tools: [], usage: [useAt(t, 's')], interrupts: [] }, { year: 2026 })
+  assert.equal(s.price.perDay, 20)
+  // the mac: 40 dollars of fable, the same Nov 1 and Nov 2
+  const mac = { ...otherMachine('mac', [['go', t + 3600000]]), tokens: { 'claude-fable-5-2': tok({ output: MT }) }, edit: 0, read: 0, agents: 0, commits: 0, interrupts: 0, wrong: 0, wordsHist: { 1: 1 }, workDays: { '2026-11-01': 4, '2026-11-02': 1 }, workSessions: 2 }
+  applyTotals(s, [mac])
+  assert.equal(s.price.usd, 60)
+  // Nov 1 and Nov 2: two days, not three
+  assert.equal(s.price.perDay, 30)
+  // the same file marked as this machine adds no day
+  const again = computeStats({ prompts, events: [], tools: [], usage: [useAt(t, 's')], interrupts: [] }, { year: 2026 })
+  applyTotals(again, [{ ...mac, local: true }])
+  assert.equal(again.price.perDay, 20)
+})
+
+test('projects: the claude config folder and other dot folders are not projects', () => {
+  assert.equal(projectName('/Users/sam/.claude'), '~ home')
+  assert.equal(projectName('/home/sam/work/.cache'), '~ home')
+  assert.equal(projectName('/Users/sam/code/app'), 'app')
+})

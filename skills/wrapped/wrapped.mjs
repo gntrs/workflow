@@ -106,6 +106,13 @@ export function playerData(s, { private: priv = false } = {}) {
     mouth: { swears: num(s.mouth?.swears), typos: Object.fromEntries(Object.entries(s.mouth?.typos || {}).filter(([w]) => TYPOS.includes(w)).map(([w, n]) => [w, num(n)])) },
     agentsSpawned: num(s.agentsSpawned),
     status: { name: String(s.status?.name || '') },
+    // model names, never their ids. a share stays 0..1
+    topModels: (s.topModels || []).filter(m => m?.name).slice(0, 3).map(m => ({ name: String(m.name), share: Math.min(1, Math.max(0, num(m.share))) })),
+    // whole dollars, rounded down. the list of models without a price stays here
+    price: num(s.price?.usd) >= 1 ? { usd: Math.floor(num(s.price.usd)), perDay: Math.floor(num(s.price.perDay)), date: String(s.price.date || '') } : null,
+    type: /^[BR][CS][ND][QL]$/.test(s.type?.letters || '') && s.type.name ? { letters: s.type.letters, name: String(s.type.name), line: String(s.type.line || '') } : null,
+    receipts: (s.receipts || []).filter(r => r?.label && num(r.count) >= 3).slice(0, 6).map(r => ({ count: num(r.count), label: String(r.label), line: String(r.line || '') })),
+    clock: s.clock?.label && Array.isArray(s.clock.peak) && s.clock.peak.length === 2 ? { label: String(s.clock.label), peak: s.clock.peak.slice(0, 2).map(h => Math.min(23, Math.max(0, Math.floor(num(h))))), nightPct: Math.min(100, Math.max(0, Math.floor(num(s.clock.nightPct)))) } : null,
     pinned: pinned && (priv ? pinned.map(() => '★★★★★') : pinned),
     github: gh ? {
       total: num(gh.total), commits: num(gh.commits), privateCount: num(gh.privateCount), reposCreated: num(gh.reposCreated), linesAdded: num(gh.linesAdded),
@@ -203,8 +210,26 @@ export function readTotals(file) {
   const bad = why => new Error(`${file}: not an aggregate.mjs totals file (${why})`)
   if (t?.kind !== 'totals') throw bad('kind')
   // version 1 summed minutes per session, so two sessions side by side counted twice
-  if (t.v !== 2) throw new Error(`${file}: made by an older aggregate.mjs, run it again`)
+  // version 2 is still good, it only lacks the v3 counts (tokens, tools, commits, prompt lengths)
+  if (t.v !== 2 && t.v !== 3) throw new Error(`${file}: made by an older aggregate.mjs, run it again`)
   for (const k of ['year', 'prompts', 'slash', 'words', 'sessions', 'minutes', 'swears', 'please', 'thanks']) if (!count(t[k])) throw bad(k)
+  let v3 = {}
+  if (t.v === 3) {
+    for (const k of ['edit', 'read', 'agents', 'commits', 'interrupts', 'wrong', 'workSessions']) if (!count(t[k])) throw bad(k)
+    if (!countMap(t.workDays, k => /^\d{4}-\d\d-\d\d$/.test(k) && k.startsWith(String(t.year)))) throw bad('workDays')
+    if (t.wrong > t.prompts) throw bad('wrong')
+    // words per prompt, capped at 200 like WORDS_CAP in lib/stats.mjs, one entry per prompt
+    if (!countMap(t.wordsHist, k => /^\d{1,3}$/.test(k) && Number(k) <= 200) || sum(t.wordsHist) !== t.prompts) throw bad('wordsHist')
+    // a model id, with |fast and |long when they changed the price, and the five token types as counts. nothing else is kept
+    const types = ['input', 'write5m', 'write1h', 'read', 'output']
+    if (!t.tokens || typeof t.tokens !== 'object' || Array.isArray(t.tokens)) throw bad('tokens')
+    const tokens = {}
+    for (const [k, x] of Object.entries(t.tokens)) {
+      if (!/^[a-z0-9][\w.:@[\]-]{0,99}(\|fast)?(\|long)?$/i.test(k) || !x || typeof x !== 'object' || !types.every(y => count(x[y]))) throw bad('tokens')
+      tokens[k] = Object.fromEntries(types.map(y => [y, x[y]]))
+    }
+    v3 = { tokens, edit: t.edit, read: t.read, agents: t.agents, commits: t.commits, interrupts: t.interrupts, wrong: t.wrong, wordsHist: t.wordsHist, workDays: t.workDays, workSessions: t.workSessions }
+  }
   if (typeof t.host !== 'string' || !t.host) throw bad('host')
   if (!countMap(t.days, k => /^\d{4}-\d\d-\d\d$/.test(k) && k.startsWith(String(t.year)))) throw bad('days')
   if (!Array.isArray(t.hours) || t.hours.length !== 24 || !t.hours.every(count)) throw bad('hours')
@@ -212,7 +237,7 @@ export function readTotals(file) {
   if (sum(t.days) !== t.prompts || t.hours.reduce((a, n) => a + n, 0) !== t.prompts || sum(t.projects) !== t.prompts) throw bad('totals do not add up')
   if (t.sessions > t.prompts || t.minutes > t.prompts * 60 * 24) throw bad('sessions or minutes')
   const first = t.first && Number.isFinite(t.first.t) && new Date(t.first.t).getFullYear() === t.year ? { t: t.first.t, project: String(t.first.project || '') } : null
-  return { kind: 'totals', v: t.v, host: t.host, year: t.year, prompts: t.prompts, slash: t.slash, words: t.words, days: t.days, hours: t.hours, projects: t.projects, sessions: t.sessions, minutes: t.minutes, swears: t.swears, please: t.please, thanks: t.thanks, typos: t.typos, first }
+  return { kind: 'totals', v: t.v, host: t.host, year: t.year, prompts: t.prompts, slash: t.slash, words: t.words, days: t.days, hours: t.hours, projects: t.projects, sessions: t.sessions, minutes: t.minutes, swears: t.swears, please: t.please, thanks: t.thanks, typos: t.typos, first, ...v3 }
 }
 
 // your org's own avatar, fetched at build time and inlined, never shipped in the repo
@@ -298,4 +323,11 @@ async function main() {
   if (args.open) openFile(path.resolve(args.out))
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exit(1) })
+// run directly, through an npx .cmd shim on windows or a symlinked bin on mac and linux: compare real paths
+export function isMain(argv1, url = import.meta.url) {
+  if (!argv1) return false
+  const real = p => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+  return real(argv1) === real(fileURLToPath(url))
+}
+
+if (isMain(process.argv[1])) main().catch(e => { console.error(e.message); process.exit(1) })

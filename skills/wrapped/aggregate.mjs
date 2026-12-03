@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { collect, fromHistory } from './lib/collect.mjs'
-import { inYearOf, tally } from './lib/stats.mjs'
+import { inYearOf, tally, tallyWork } from './lib/stats.mjs'
 
 // records from collect(), or the raw lines of a history.jsonl
 export function aggregate(input, { year = new Date().getFullYear(), host = os.hostname() } = {}) {
@@ -18,11 +18,15 @@ export function aggregate(input, { year = new Date().getFullYear(), host = os.ho
   const inYear = inYearOf(year)
   const prompts = records.prompts.filter(inYear)
   const t = tally(prompts, records.events.filter(inYear))
+  const w = tallyWork((records.tools || []).filter(inYear), (records.usage || []).filter(inYear), (records.interrupts || []).filter(inYear))
   return {
-    kind: 'totals', v: 2, host, year,
+    kind: 'totals', v: 3, host, year,
     prompts: t.prompts, slash: (records.slash || []).filter(inYear).length, words: t.words,
     days: t.days, hours: t.hours, projects: t.projects, sessions: t.sessions, minutes: t.minutes,
     swears: t.swears, please: t.please, thanks: t.thanks, typos: t.typos,
+    // v3: tokens per model and type, tool counts, agents, and prompt lengths as a histogram. counts, never text
+    tokens: w.tokens, edit: w.edit, read: w.read, agents: w.agents, commits: w.commits, interrupts: w.interrupts, workDays: w.workDays, workSessions: w.workSessions,
+    wrong: t.wrong, wordsHist: t.wordsHist,
     first: t.first && { t: t.first.t, project: t.first.project },
   }
 }
