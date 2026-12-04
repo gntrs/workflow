@@ -28,6 +28,19 @@ how text should sound, words you never want. empty: the plain style in `skills/w
 
 a lower ceiling than cook measures, if you run several sessions or a heavy local stack. empty: cook measures it.
 
+## budget
+
+for plans with usage limits. empty: a 5% floor, and ask once when the week runs low.
+
+- floor, the percent of the week left untouched:
+- when the week runs low: ask, or decide (cheaper and slower)
+
+## how you decide
+
+empty: options in chat.
+
+- whiteboard: yes or no. yes puts a look or an inspiration you name on a private board you mark right and wrong
+
 ## extra steps
 
 things cook and /ship run on top of their own. empty: none.

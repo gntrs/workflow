@@ -73,11 +73,11 @@ without pstack: the same loop by hand, with `/loop` to wake.
 **the run loop.**
 
 - the predicate is the plan's, word for word. never relax it to declare victory. a plateau is not a stop.
-- wake through `/loop`: a watcher for an event (ci, a build), a 30 minute heartbeat otherwise. every wake checks free memory, a running docker vm and free disk, reads `## cooking`, then the predicate.
+- wake through `/loop`: a watcher for an event (ci, a build), a 30 minute heartbeat otherwise. every wake checks free memory, a running docker vm, free disk and the budget (cook step 0.6), reads `## cooking`, then the predicate.
 - each iteration: the smallest change the evidence justifies, verify it, commit only under the grant, revert what did not help.
 - a new separate ask arriving mid run gets its own lane per cook and ships alone. it never joins this run's batch.
 - side discoveries: fix what is local and reversible. "its own pr" becomes a tbd line.
-- anything outward, a one way door, or a taste call: park it under `## the user, now` in the tbd with your default, route around it, keep going.
+- anything outward, a one way door, or a taste call: park it under `## the user, now` in the tbd with your default, route around it, keep going. the parked questions go to the user together, per cook section 4, never one ping each.
 
 ## 5. trail and state
 

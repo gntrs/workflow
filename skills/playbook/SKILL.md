@@ -83,7 +83,7 @@ swarm shapes, who does what in a big run, and the review-earlier rules: `referen
 5. **verify the deploy, not the checkmark.** fetch the live bundle, grep for a marker from this round.
 6. **state the fallback loudly.** any failure path surfaces a reason to the user or the log.
 7. **no subagent commits, pushes or comments.** only the main thread, only with the user's yes or inside a run grant.
-8. **the user's words verbatim** in the brief, not your summary of them.
+8. **the user's words verbatim** in the brief, not your summary of them. the rest of the brief follows `references/briefs.md`.
 9. **the report goes to a file** the brief names (scratchpad or `.claude/`), with a three line summary back. a long report pasted into the coordinator fills its context.
 
 ## speed, without losing the outcome
@@ -107,4 +107,4 @@ read `references/mistakes.md` before a build.
 
 ## references
 
-one read away: `notes.md` (where plans, log and open items live, with or without the brain), `swarm.md` (shapes, who does what, review earlier), `deploy.md` (branches, commit voice, main, versions, release notes, strip list, PR comments), `debugging.md` (doctrine, browser traps, no-browser verify), `research.md` (research swarm and its sourcing rules), `mistakes.md`. visual work and artifacts: `design`. anything a human reads: `write`.
+one read away: `briefs.md` (how to ask, how to brief a builder, what to do when the user is away, worked examples), `notes.md` (where plans, log and open items live, with or without the brain), `swarm.md` (shapes, who does what, review earlier), `deploy.md` (branches, commit voice, main, versions, release notes, strip list, PR comments), `debugging.md` (doctrine, browser traps, no-browser verify), `research.md` (research swarm and its sourcing rules), `mistakes.md`. visual work and artifacts: `design`. anything a human reads: `write`.

@@ -4,6 +4,20 @@ newest first. the installer prints the version it had and the one it wrote.
 
 ## unreleased
 
+### workflow: never wait, lanes on a contract, briefs, the budget check
+
+not benchmarked yet. the bench that measures these against 1.3.0 comes next.
+
+- **never sit waiting on you.** a question that blocks one piece parks with a default, and the work moves on. the questions reach you together, ordered by what each unblocks. reversible calls the agent makes and reports. outward, irreversible or taste calls stay open, with the plain version behind a seam.
+- **you own taste, the agent owns execution.** taste calls come as two or three variations, the pick first.
+- **lanes talk to each other, not to you.** a builder that needs something from another lane asks it directly, or through the run's asks file, and keeps building.
+- **one brief shape**, for you asking and for cook briefing builders: what, preferences, what is known, research only when unsure, variations, the finish line as numbers. worked examples on an abstract app in `skills/playbook/references/briefs.md`.
+- **the whiteboard as a preference.** `whiteboard: yes` in `RULES.local.md` puts a look or an inspiration you name on a board you mark, while everything else keeps building.
+- **the budget check.** `tools/limits.mjs` taps the 5 hour and 7 day limits your statusline already receives (an opt in line, SETUP section 3), and cook reads them three times a task: plenty, finish and wait for the 5 hour reset, go full before a weekly reset, or ask once when the week runs low. a floor you set. api keys and plans with no limits change nothing.
+
+### /wrapped
+
+
 `/wrapped` gets five new scenes and a sharper count:
 
 - **your top model**, with its share of what claude wrote and the next two.

@@ -46,7 +46,7 @@ matches_source() { # every installed core file equals the source
     cmp -s "$src/$f" "$h/.claude/$f" || { echo "differs: $f"; return 1; }
   done
   cmp -s "$src/rules/RULES.md" "$h/.claude/RULES.md" || { echo "differs: RULES.md"; return 1; }
-  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs; do
+  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do
     cmp -s "$src/tools/$f" "$h/.claude/tools/$f" || { echo "differs: tools/$f"; return 1; }
   done
 }

@@ -169,7 +169,7 @@ groups() { # every "src|rel" the installer keeps up to date and that is installe
   for dir in "$SRC"/skills/*/; do
     name="$(basename "$dir")"; [ -d "$CLAUDE_DIR/skills/$name" ] && pairs_of "${dir%/}" "skills/$name"
   done
-  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs; do echo "$SRC/tools/$f|tools/$f"; done
+  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do echo "$SRC/tools/$f|tools/$f"; done
   if [ -d "$CLAUDE_DIR/skills/pstack" ]; then for f in install.sh README.md; do echo "$SRC/pstack/$f|skills/pstack/$f"; done; fi
   [ -e "$CLAUDE_DIR/hooks/ensure-node-modules.sh" ] && echo "$SRC/setup/hooks/ensure-node-modules.sh|hooks/ensure-node-modules.sh"
   return 0
@@ -288,8 +288,8 @@ for dir in "$SRC"/skills/*/; do
   install_group "skills/$name" "${dir%/}" "skills/$name"
 done
 
-# 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, and the recorder
-for t in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs; do
+# 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check
+for t in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do
   install_group "tools/$t" "$SRC/tools/$t" "tools/$t"
 done
 

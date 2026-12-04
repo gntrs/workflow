@@ -192,7 +192,7 @@ function Groups {
   Get-ChildItem (Join-Path $Src 'skills') -Directory | Sort-Object Name | ForEach-Object {
     if (Test-Path (Dest "skills/$($_.Name)")) { $all += Pairs $_.FullName "skills/$($_.Name)" }
   }
-  foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs') { $all += @{ Src = (Join-Path $Src "tools/$t"); Rel = "tools/$t" } }
+  foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs') { $all += @{ Src = (Join-Path $Src "tools/$t"); Rel = "tools/$t" } }
   if (Test-Path (Dest 'skills/pstack')) { foreach ($f in 'install.sh','README.md') { $all += @{ Src = (Join-Path $Src "pstack/$f"); Rel = "skills/pstack/$f" } } }
   return $all
 }
@@ -303,8 +303,8 @@ Get-ChildItem (Join-Path $Src 'skills') -Directory | Sort-Object Name | ForEach-
   Install-Group "skills/$name" $_.FullName "skills/$name"
 }
 
-# 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, and the recorder
-foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs') {
+# 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check
+foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs') {
   Install-Group "tools/$t" (Join-Path $Src "tools/$t") "tools/$t"
 }
 

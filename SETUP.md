@@ -63,6 +63,10 @@ one file: `~/.claude/RULES.local.md`. the installer created it, never writes it 
 | voice | per answer 5 |
 | parallel agents | a lower ceiling, only if they asked. the disk floor (8 gb free before a worktree) stays. already under it: tell them worktrees stay off until they free space |
 | extra steps | anything they want run before a task, before `/ship` or after a push, and strings that must never leave the machine |
+| budget | only on a plan with usage limits: the floor they want left untouched, and whether cook asks or decides when the week runs low |
+| how you decide | `whiteboard: yes` if they like picking from a board |
+
+the budget check needs the statusline to hand over the limits. only with their yes, since it edits their statusline: in the script their `statusLine` setting runs, keep the input once and tap it, `input=$(cat); printf '%s' "$input" | node ~/.claude/tools/limits.mjs --tap >/dev/null 2>&1 || true`, then go on using `$input` where the script read stdin before. no statusline yet: a one line script that taps and prints nothing is enough. the `|| true` keeps the line alive when node is missing or the script runs under `set -e`.
 
 pstack on: `~/.claude/skills/pstack/models.md` is theirs too, created once and never written again. it ships with every role on `inherit-parent`. put the same model names there only if they want a role pinned.
 
@@ -78,7 +82,7 @@ say what you ran, not what you read.
 
 1. `ls ~/.claude/skills` lists every skill you installed.
 2. `grep -n '@RULES' ~/.claude/CLAUDE.md` shows both imports, `@RULES.md` then `@RULES.local.md`, and `bash ~/.claude/workflow/install.sh --status` says 0 behind.
-3. `ls ~/.claude/tools/responsive-probe.js ~/.claude/tools/probe-test.mjs ~/.claude/tools/brand-check.mjs ~/.claude/tools/ref-read.mjs ~/.claude/tools/ref-check.mjs ~/.claude/tools/record.mjs` lists all six.
+3. `ls ~/.claude/tools/responsive-probe.js ~/.claude/tools/probe-test.mjs ~/.claude/tools/brand-check.mjs ~/.claude/tools/ref-read.mjs ~/.claude/tools/ref-check.mjs ~/.claude/tools/record.mjs ~/.claude/tools/limits.mjs` lists all seven.
 4. pstack yes: `claude plugin list` shows pstack.
 5. brain yes: `ls ~/vault` shows `HOME.md`, `now.md`, `projects/`.
 6. permissions yes: `grep -n 'git push' ~/.claude/settings.json` shows the ask rule.

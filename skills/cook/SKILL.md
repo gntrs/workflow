@@ -19,6 +19,7 @@ one door for every task. size it, run the lane, end it the same way every time. 
    - an open alert from a ram watcher, if you run one, or free memory near zero: the cap is 0, work in the main thread.
    - `df -h /`, or `Get-PSDrive C` on windows. under 8 gb free: no new worktree. list the stale ones with branch and dirty state and ask which go.
    - the user may run several sessions at once. the cap is for the machine, not the session. other sessions already building count against it.
+6. budget, on build and deep only, when the statusline taps the limits (`tools/limits.mjs` has the wiring): `node ~/.claude/tools/limits.mjs --floor <n>` at the start, before a fan out and on each wake of a long run, never per agent call. do the move it prints. the floor and whether to ask or decide when the week runs low come from `## budget` in `~/.claude/RULES.local.md`. the user away: never ask, take the cheaper and slower move and say so in the recap.
 
 ## 1. size it
 
@@ -69,11 +70,12 @@ the build lane is where most work lands, so it is built for wall clock. the same
 
 1. **one message, everything independent.** the explorers (one per unknown, read only) start in the same message. never one agent, then a wait, then the next. nothing unknown: no explorer.
 2. **a plan of ten lines in chat**, written from what they return, not a document: what changes, the files each builder owns, the contract between them (a type, a route, a name), the finish line as numbers. its cold read starts in the same message as the builders on the pieces the plan is sure of. a builder on a piece the plan is unsure of waits for the read.
-3. **builders split by files.** two or more independent pieces: one builder each, started together, each brief with the user's words verbatim, its files and no others, the contract, its slice of the finish line. the main thread owns the shared files and the wiring and does not build the pieces. one piece: the main thread builds it. a second agent on a one file job is slower than doing it.
+3. **builders split by files.** two or more independent pieces: one builder each, started together, each brief in the shape of `playbook` `references/briefs.md` (what, preferences, what is known, variations, the finish line as numbers), with the user's words verbatim, its files and no others, the contract, its slice of the finish line. the main thread owns the shared files and the wiring and does not build the pieces. one piece: the main thread builds it. a second agent on a one file job is slower than doing it.
 4. **effort where it pays.** xhigh and max sit on the plan and the final review. builders and explorers run at their row in the table. a higher effort on every seat doubles the wait and changes nothing.
 5. **short reports.** every agent answers in under 200 words: what it did, what runs, what is open. anything longer goes to a file. a coordinator full of pasted reports gets slow and forgets the plan.
-6. **review as it lands,** below. findings go back to the builder that owns the files while the others keep going.
-7. **verify fast between rounds,** the full tier once before `/ship` (section 5).
+6. **lanes talk to each other, never to the user.** a builder that needs something from another lane (a field, a route, a shape) asks that lane directly where the harness lets agents message each other, else writes the ask to the run's asks file (`.claude/run/asks.md`, one line each: from, to, the ask) and keeps building what does not depend on it. the coordinator reads the file between landings, answers there, and owns any change to the contract, telling every lane it touches.
+7. **review as it lands,** below. findings go back to the builder that owns the files while the others keep going.
+8. **verify fast between rounds,** the full tier once before `/ship` (section 5).
 
 pstack, when installed, is used by name for the one tool a job calls for: `tdd` on a bug that reproduces, `architect` when the shape crosses a module boundary or cannot be undone, `interrogate` on a contested diff. its full feature playbook loads poteto-mode (about 1,900 words) and the playbook first, then runs `architect` on the shape, a worktree per delegate, a build, verify and commit per unit, a rebase and its own pr flow, with `interrogate` on top when the design is contested. that weight is why a one feature task takes an hour, so the full playbooks stay out of this lane and out of the deep lane's phase builders. without pstack nothing here changes. say in the lane line when a pstack tool is in play and why. before any pstack playbook that pushes, merges, opens a pr or writes a plan, read the overlay in RULES.md, "pstack runs under these rules".
 
@@ -93,6 +95,9 @@ every reviewer is a fresh subagent per `/review`: the target, the user's words v
 
 - **the deep lane:** read `/deep` and follow it. research, a plan with a checkable exit predicate, the cold read, the user's read, the run grant ask, the run, the trail, proof, `/ship`. the main thread coordinates and does not build there.
 - **a new ask mid build** that is separate from the running work gets its own lane at once: its own branch or worktree, its own builder inside the cap, its own `/ship`. it ships alone, never folded into the running batch.
+- **never sit waiting on the user.** a question that blocks one piece parks under `## the user, now` with your default, and the work moves to the next piece. the questions go out together, ordered by what each unblocks. what to decide yourself and what to leave open: `playbook` `references/briefs.md`.
+- **the user owns taste, the agent owns execution.** when the user is there and a call is taste, give two or three variations with your pick first, never one answer. everything else, decide.
+- **the whiteboard, when the user likes it.** `whiteboard: yes` under `## how you decide` in `~/.claude/RULES.local.md`: a look or an inspiration the user names ("the chat of x, the side preview of y") goes on a board per `design` `references/whiteboard.md`. while the user marks it, build everything that does not depend on the look. other decisions with options, a backend shape or a flow, stay as options in chat.
 - **one worktree or branch per session.** claim it in the `## cooking` entry (session, branch, folder). before building, check the tbd for another session's open claim. if one holds this tree, start your own worktree and say so in one line. ask only when free disk is under the floor in step 0.
 
 ## 5. verify in two tiers
