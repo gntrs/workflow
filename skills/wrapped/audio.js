@@ -8,7 +8,7 @@
   const hz = m => 440 * Math.pow(2, (m - 69) / 12)
   const quiet = p => { if (p && p.catch) p.catch(() => {}) } // old webkit returns no promise
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
-  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] // check:allow, the note names
   const noteName = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1)
 
   function rng(seed) { // mulberry32
@@ -216,43 +216,43 @@
     function makeSession() {
       const s = { srcs: new Set(), nodes: [] }
       const keep = n => { s.nodes.push(n); return n }
-      const G = v => { const g = keep(ctx.createGain()); g.gain.value = v; return g }
-      s.out = G(1); s.out.connect(outMix)
-      const pre = G(0.5)
+      const gain = v => { const g = keep(ctx.createGain()); g.gain.value = v; return g }
+      s.out = gain(1); s.out.connect(outMix)
+      const pre = gain(0.5)
       const tape = keep(ctx.createWaveShaper()); tape.curve = tapeCurve; tape.oversample = '2x'
       const comp = keep(ctx.createDynamicsCompressor())
       comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 2.5; comp.attack.value = 0.008; comp.release.value = 0.18
       const lim = keep(ctx.createDynamicsCompressor())
       lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.09
-      const trim = G(TRIM)
+      const trim = gain(TRIM)
       const clip = keep(ctx.createWaveShaper()); clip.curve = clipCurve; clip.oversample = '2x'
       // music: bus -> tape delay (for the tape stop) -> tape gate -> duck gate -> master
       // effects (s.fx) skip all three, so a duck or a tape stop never eats a whoosh or a tick
-      s.bus = G(MIX)
+      s.bus = gain(MIX)
       s.tapeD = keep(ctx.createDelay(1)); s.tapeD.delayTime.value = 0
-      s.tapeG = G(1); s.mus = G(1)
+      s.tapeG = gain(1); s.mus = gain(1)
       s.bus.connect(s.tapeD); s.tapeD.connect(s.tapeG); s.tapeG.connect(s.mus); s.mus.connect(pre)
-      s.fx = G(MIX); s.fx.connect(pre)
+      s.fx = gain(MIX); s.fx.connect(pre)
       pre.connect(tape); tape.connect(comp); comp.connect(lim); lim.connect(trim); trim.connect(clip); clip.connect(s.out)
 
-      s.drums = G(1); s.drums.connect(s.bus)
-      s.post = G(POST); s.post.connect(lim) // impacts skip the glue compressor so they punch through
-      s.sfx = G(1); s.sfx.connect(s.bus)
-      s.duck = G(1); s.duck.connect(s.bus)
+      s.drums = gain(1); s.drums.connect(s.bus)
+      s.post = gain(POST); s.post.connect(lim) // impacts skip the glue compressor so they punch through
+      s.sfx = gain(1); s.sfx.connect(s.bus)
+      s.duck = gain(1); s.duck.connect(s.bus)
       s.chordLP = keep(ctx.createBiquadFilter()); s.chordLP.type = 'lowpass'; s.chordLP.Q.value = 1.4; s.chordLP.frequency.value = 800
       s.chordLP.connect(s.duck)
-      s.lead = G(1); s.lead.connect(s.bus)
+      s.lead = gain(1); s.lead.connect(s.bus)
       // reverb
-      s.rev = G(1)
+      s.rev = gain(1)
       const revHP = keep(ctx.createBiquadFilter()); revHP.type = 'highpass'; revHP.frequency.value = 220
       const conv = keep(ctx.createConvolver()); conv.buffer = B.ir
-      s.revOut = G(0.8)
+      s.revOut = gain(0.8)
       s.rev.connect(revHP); revHP.connect(conv); conv.connect(s.revOut); s.revOut.connect(s.bus)
       // dotted-eighth echo for the lead
-      s.dly = G(1)
+      s.dly = gain(1)
       const d = keep(ctx.createDelay(1.5)); d.delayTime.value = S16 * 3
-      const fb = G(0.32), dlp = keep(ctx.createBiquadFilter()); dlp.type = 'lowpass'; dlp.frequency.value = 2800
-      const dret = G(0.55)
+      const fb = gain(0.32), dlp = keep(ctx.createBiquadFilter()); dlp.type = 'lowpass'; dlp.frequency.value = 2800
+      const dret = gain(0.55)
       s.dly.connect(d); d.connect(dlp); dlp.connect(fb); fb.connect(d); dlp.connect(dret); dret.connect(s.bus); dret.connect(s.rev)
       return s
     }

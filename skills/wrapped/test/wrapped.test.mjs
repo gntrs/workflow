@@ -92,10 +92,10 @@ test('minutes: three sessions open in the same hour count that hour once', () =>
 
 test('projectName: home folders and system32 are not projects, windows and mac paths both work', () => {
   assert.equal(projectName('C:\\Users\\sam'), '~ home')
-  assert.equal(projectName('/Users/g'), '~ home')
+  assert.equal(projectName('/home/sam'), '~ home')
   assert.equal(projectName('C:\\WINDOWS\\system32'), '~ home')
   assert.equal(projectName('D:\\Dev\\claude-wrapped'), 'claude-wrapped')
-  assert.equal(projectName('/Users/g/code/keeper/'), 'keeper')
+  assert.equal(projectName('/home/sam/code/harbor/'), 'harbor')
   assert.equal(projectName(null), 'no project')
 })
 
@@ -145,8 +145,8 @@ test('render: a prompt holding </script> cannot break out of the data block', ()
 })
 
 test('parseArgs: every flag, and bad input is refused with a reason', () => {
-  const a = parseArgs(['--year', '2026', '--name', 'G', '--private', '--merge', 'a.json', '--merge', 'b.json', '--no-open', '--out', 'x.html'])
-  assert.equal(a.year, 2026); assert.equal(a.name, 'G'); assert.equal(a.private, true); assert.deepEqual(a.merge, ['a.json', 'b.json']); assert.equal(a.open, false); assert.equal(a.out, 'x.html')
+  const a = parseArgs(['--year', '2026', '--name', 'Sam', '--private', '--merge', 'a.json', '--merge', 'b.json', '--no-open', '--out', 'x.html'])
+  assert.equal(a.year, 2026); assert.equal(a.name, 'Sam'); assert.equal(a.private, true); assert.deepEqual(a.merge, ['a.json', 'b.json']); assert.equal(a.open, false); assert.equal(a.out, 'x.html')
   assert.throws(() => parseArgs(['--year', 'soon']), /year/)
   assert.throws(() => parseArgs(['--name']), /needs a value/)
   assert.throws(() => parseArgs(['--name', '--private']), /needs a value/)
@@ -281,12 +281,12 @@ import { aggregate } from '../aggregate.mjs'
 
 function localStats() {
   const t0 = new Date(2026, 10, 1, 10).getTime()
-  const r = { prompts: [{ t: t0, session: 's', project: '/Users/me/app', text: 'fix it please' }, { t: t0 + 60000, session: 's', project: '/Users/me/app', text: 'shit still broken' }], events: [{ t: t0, session: 's' }, { t: t0 + 60000, session: 's' }], tools: [], models: [], interrupts: [], sources: {} }
+  const r = { prompts: [{ t: t0, session: 's', project: '/home/me/app', text: 'fix it please' }, { t: t0 + 60000, session: 's', project: '/home/me/app', text: 'shit still broken' }], events: [{ t: t0, session: 's' }, { t: t0 + 60000, session: 's' }], tools: [], models: [], interrupts: [], sources: {} }
   return computeStats(r, { year: 2026 })
 }
 
 // another machine, as aggregate.mjs writes it and readTotals reads it back
-const otherMachine = (host, rows) => JSON.parse(JSON.stringify(aggregate(rows.map(([display, t, project = '/Users/me/app', sessionId = 'o1']) => JSON.stringify({ display, timestamp: t, project, sessionId })), { year: 2026, host })))
+const otherMachine = (host, rows) => JSON.parse(JSON.stringify(aggregate(rows.map(([display, t, project = '/home/me/app', sessionId = 'o1']) => JSON.stringify({ display, timestamp: t, project, sessionId })), { year: 2026, host })))
 
 test('totals: days on two machines count once, busiest day adds both, streak runs across machines', () => {
   const s = localStats()
@@ -311,15 +311,15 @@ test('totals: this machine is never counted twice, an earlier first prompt elsew
   const s = localStats()
   const before = { prompts: s.prompts, minutes: s.minutes, words: s.words, sessions: s.sessions, swears: s.mouth.swears, activeDays: s.activeDays }
   const t0 = new Date(2026, 10, 1, 10).getTime()
-  const self = { ...otherMachine('me', [['fix it please', t0, '/Users/me/app', 's'], ['shit still broken', t0 + 60000, '/Users/me/app', 's']]), local: true }
+  const self = { ...otherMachine('me', [['fix it please', t0, '/home/me/app', 's'], ['shit still broken', t0 + 60000, '/home/me/app', 's']]), local: true }
   applyTotals(s, [self])
   assert.deepEqual({ prompts: s.prompts, minutes: s.minutes, words: s.words, sessions: s.sessions, swears: s.mouth.swears, activeDays: s.activeDays }, before)
   const first = new Date(2026, 3, 4, 19, 19).getTime()
-  applyTotals(s, [self, otherMachine('mac', [['hello there', first, '/x/timo']])])
+  applyTotals(s, [self, otherMachine('mac', [['hello there', first, '/x/atlas']])])
   assert.equal(s.prompts, 3)
   assert.equal(s.minutes, before.minutes + 1)
   assert.equal(s.firstPrompt.day, 'Apr 4'); assert.equal(s.firstPrompt.clock, '7:19 PM')
-  assert.equal(s.firstPrompt.text, ''); assert.equal(s.firstPrompt.project, 'timo')
+  assert.equal(s.firstPrompt.text, ''); assert.equal(s.firstPrompt.project, 'atlas')
   assert.equal(applyTotals(s, []), s)
 })
 
@@ -336,9 +336,9 @@ test('totals: projects add up over every project, not only this machine top five
 test('aggregate: counts only, slash commands apart, other years and junk skipped', () => {
   const at = (m, d, h) => new Date(2026, m, d, h).getTime()
   const lines = [
-    JSON.stringify({ display: 'fix the fucking thing please', timestamp: at(0, 5, 23), project: '/Users/g/app', sessionId: 'a' }),
-    JSON.stringify({ display: 'thanks', timestamp: at(0, 5, 23) + 120000, project: '/Users/g/app', sessionId: 'a' }),
-    JSON.stringify({ display: '/model', timestamp: at(0, 5, 23), project: '/Users/g/app' }),
+    JSON.stringify({ display: 'fix the fucking thing please', timestamp: at(0, 5, 23), project: '/home/sam/app', sessionId: 'a' }),
+    JSON.stringify({ display: 'thanks', timestamp: at(0, 5, 23) + 120000, project: '/home/sam/app', sessionId: 'a' }),
+    JSON.stringify({ display: '/model', timestamp: at(0, 5, 23), project: '/home/sam/app' }),
     JSON.stringify({ display: 'old', timestamp: new Date(2025, 5, 1).getTime() }),
     '{torn', '',
     JSON.stringify({ display: 'home', timestamp: at(1, 1, 9), project: 'C:\\Windows\\System32', sessionId: 'b' }),
@@ -949,7 +949,7 @@ test('totals: a day with token logs on two machines counts once in the day rate'
 })
 
 test('projects: the claude config folder and other dot folders are not projects', () => {
-  assert.equal(projectName('/Users/sam/.claude'), '~ home')
+  assert.equal(projectName('/home/sam/.claude'), '~ home')
   assert.equal(projectName('/home/sam/work/.cache'), '~ home')
-  assert.equal(projectName('/Users/sam/code/app'), 'app')
+  assert.equal(projectName('/home/sam/code/app'), 'app')
 })
