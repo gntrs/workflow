@@ -37,7 +37,7 @@ function stats(over = {}) {
     clock: { label: 'Night Builder', peak: [22, 1] },
     toolCalls: 800, agentsSpawned: 30, outputTokens: 123456,
     mouth: { swears: 25, please: 3, thanks: 4, typos: { jsut: 6 }, topWords: [{ word: 'secretword', count: 9 }] },
-    status: { name: 'Married', line: 'married to /Users/me/code/secretpath' },
+    status: { name: 'Married', line: 'married to /home/me/code/secretpath' },
     book: 'The secretbook',
     ...over,
   }

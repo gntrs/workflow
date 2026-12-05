@@ -174,7 +174,7 @@ export const TYPES = {
   RCDQ: ['Scout Leader', 'Short orders, scouts sent out, the whole map read by noon.'],
   RCDL: ['The Professor', 'Long questions, a lab full of agents, every source read.'],
   RSNQ: ['Night Owl', 'Sharp questions, alone with the code, long after dark.'],
-  RSNL: ['Lighthouse Keeper', 'Long reads on a solo watch, the light on all night.'],
+  RSNL: ['Lighthouse Keeper', 'Long reads on a solo watch, the light on all night.'], // check:allow, an archetype name
   RSDQ: ['The Inspector', 'Sharp questions, one set of eyes, nothing gets past.'],
   RSDL: ['The Cartographer', 'Long questions, every corner of the code mapped.'],
 }
