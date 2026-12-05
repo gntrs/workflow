@@ -37,6 +37,8 @@ to install it for someone: `git clone --depth 1 https://github.com/gntrs/workflo
 - [tools/ref-read.mjs](tools/ref-read.mjs): opens a real product or reads a user's pic, saves screenshots and styles as evidence
 - [tools/ref-check.mjs](tools/ref-check.mjs): fails a brand.md with no read reference or a kit part with nothing behind it
 - [tools/record.mjs](tools/record.mjs): records a scroll, wheel or drag walk of a page to a video, and checks it moved
+- [tools/limits.mjs](tools/limits.mjs): taps the 5h and 7d plan limits from the statusline, tells cook to go on, go cheaper, ask or stop
+- [skills/playbook/references/briefs.md](skills/playbook/references/briefs.md): how to ask an agent and how cook briefs its builders, with worked examples
 - [brain-template/](brain-template/HOME.md): the vault skeleton
 - [setup/permissions.json](setup/permissions.json): the ask list `--with-permissions` merges into settings.json
 - [scripts/test-install.sh](scripts/test-install.sh): the installer's cases, fresh, upgrade, edits, uninstall

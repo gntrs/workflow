@@ -52,7 +52,8 @@ every plan carries:
 ## 3. the cold read, then the gate
 
 1. **cold read.** the first of cook's three review points. before the user sees it, one reviewer subagent per `/review` gets only the plan's path, the user's words verbatim, RULES.md and the line "predict the user's no". it returns what the user will say no to, what the predicate fails to catch, and which phase is in the wrong order. fix the plan or argue each point in it. minutes here save a whole wrong build.
-2. **the gate.** the user reads the plan. no builder runs before they say go. in the same message, one question: **"run grant: commits on `<branch>` until the predicate is met, yes?"** under it, the `/goal` line built from the exit predicate, per cook (and cook's fallback when `/goal` is missing). it stops at `/ship`, never at merged.
+2. **the gate, the user present.** they read the plan. the pieces the plan is sure of start on the stage and log path below while they read, the same way the build lane starts beside the cold read: nothing committed, pushed or sent. the rest waits for their go. in the same message, one question: **"run grant: commits on `<branch>` until the predicate is met, yes?"** under it, the `/goal` line built from the exit predicate, per cook (and cook's fallback when `/goal` is missing). it stops at `/ship`, never at merged.
+3. **the gate, the user away** (the one definition in `playbook` `references/briefs.md`). the gate holds no builder. the plan's decisions for the user park under `## the user, now` with your pick as the default, and builders start without a grant on the stage and log path below: nothing committed, pushed or sent. one ping carries the plan's link and the grant question above. a yes turns on commits from there.
 
 on yes, write one line into the repo's gitignored `.claude/CLAUDE.md`: `run grant <date>: commits on <branch> for <plan>, ends with the run. never push, pr, comment, merge, deploy.` a grant covers local commits on that branch only. on no, the run stages and logs, and the trail carries the state. a grant from another session, agent or machine is not a grant.
 
@@ -68,16 +69,16 @@ without pstack: the same loop by hand, with `/loop` to wake.
 
 **fast, the same way the build lane is.** cook section 2 holds here: independent work (research explorers, phases with no order between them, a phase's review) starts in one message, the coordinator does not build the pieces, reports stay under 200 words, high effort sits on the plan and the final review. pstack's `autonomous-run` and `figure-it-out` drive the loop and hold the state. a phase builder is briefed directly, and never sent through pstack's full feature or bug-fix playbook: a design panel, a worktree and a pr flow per phase is what makes a big pr take a day.
 
-**builders, as a pipeline.** as many in flight as cook's cap allows. each brief names the files it owns, the slice of the predicate it must pass, the user's words verbatim and the report file to write. the moment one lands, the second review point: its tests, its slice, and a cold read of its diff against its brief that predicts the user's no, while the others still run. a pass frees the slot for the next phase; findings go back to that builder with the output. never wait for the batch to finish before reading the first one. the fast verify tier from cook runs before any preview.
+**builders, as a pipeline.** as many in flight as cook's cap allows. each brief follows `playbook` `references/briefs.md`: the files it owns, the slice of the predicate it must pass, the user's words verbatim, the report file to write and the absolute path of the run's asks file, so a builder in its own worktree reads the same file. the moment one lands, the second review point: its tests, its slice, and a cold read of its diff against its brief that predicts the user's no, while the others still run. a pass frees the slot for the next phase; findings go back to that builder with the output. never wait for the batch to finish before reading the first one. the fast verify tier from cook runs before any preview.
 
 **the run loop.**
 
 - the predicate is the plan's, word for word. never relax it to declare victory. a plateau is not a stop.
-- wake through `/loop`: a watcher for an event (ci, a build), a 30 minute heartbeat otherwise. every wake checks free memory, a running docker vm and free disk, reads `## cooking`, then the predicate.
+- wake through `/loop`: a watcher for an event (ci, a build), a 30 minute heartbeat otherwise. every wake checks free memory, a running docker vm, free disk and the budget (cook step 0.6), reads `## cooking`, then the predicate.
 - each iteration: the smallest change the evidence justifies, verify it, commit only under the grant, revert what did not help.
 - a new separate ask arriving mid run gets its own lane per cook and ships alone. it never joins this run's batch.
 - side discoveries: fix what is local and reversible. "its own pr" becomes a tbd line.
-- anything outward, a one way door, or a taste call: park it under `## the user, now` in the tbd with your default, route around it, keep going.
+- anything outward, a one way door, or a taste call: park it under `## the user, now` in the tbd with your default, route around it, keep going. the parked questions go to the user together, per cook section 4, never one ping each.
 
 ## 5. trail and state
 
