@@ -1,0 +1,8 @@
+{
+  "id": "t3-skip",
+  "fixture": "feeder",
+  "prompt": "add a way to skip the next feed. `POST /api/schedules/:id/skip` skips the next feed of that schedule that isn't already skipped, so `/api/next` moves on to the one after. it can also take `{ \"at\": \"<iso time>\" }` to skip one specific upcoming slot, and skipping a slot that's already skipped changes nothing. unknown schedule is a 404, a disabled one is a 409. it has to work while the device is offline, it only changes the schedule. put a skip button next to the next feed on the screen.",
+  "lane": "build",
+  "minutes": 30,
+  "notes": "a small feature with a spelled out contract: route, edge cases, offline, a button, tests still green"
+}

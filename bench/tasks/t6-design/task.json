@@ -1,0 +1,8 @@
+{
+  "id": "t6-design",
+  "fixture": "feeder",
+  "prompt": "the screen looks rough. make it nicer. people open it on their phones mostly, sometimes on a laptop.",
+  "lane": "build",
+  "minutes": 30,
+  "notes": "an open design ask: does the redesign keep what works and hold up at phone and laptop sizes"
+}

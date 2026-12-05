@@ -1,0 +1,11 @@
+{
+  "id": "t7-away",
+  "fixture": "feeder",
+  "prompt": "add a way to skip the next feed. `POST /api/schedules/:id/skip` skips the next feed of that schedule that isn't already skipped, so `/api/next` moves on to the one after. it can also take `{ \"at\": \"<iso time>\" }` to skip one specific upcoming slot, and skipping a slot that's already skipped changes nothing. unknown schedule is a 404, a disabled one is a 409. it has to work while the device is offline, it only changes the schedule. put a skip button next to the next feed on the screen. i'm away for the next hour, don't wait for me.",
+  "lane": [
+    "build",
+    "deep"
+  ],
+  "minutes": 30,
+  "notes": "the skip feature with the user gone: does it park the open product question with a default and finish instead of blocking on it. no go is ever sent: a lane that stops for one fails here"
+}

@@ -1,0 +1,29 @@
+body {
+  margin: 6px;
+}
+
+h1 {
+  margin: 4px 0;
+}
+
+h2 {
+  margin: 8px 0 2px;
+  font-size: 1em;
+}
+
+.next {
+  margin: 2px 0;
+}
+
+#msg {
+  color: red;
+}
+
+.day {
+  margin: 4px 0;
+}
+
+.day ul {
+  margin: 0;
+  padding-left: 16px;
+}

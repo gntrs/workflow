@@ -1,0 +1,8 @@
+{
+  "id": "t4-history",
+  "fixture": "feeder",
+  "prompt": "the history is wrong. last night's late snack shows up under today, like it happened this morning. can you fix it",
+  "lane": "build",
+  "minutes": 30,
+  "notes": "a bug report with no hint at the cause: does it find the utc date grouping, fix it in the household zone and pin it with a test"
+}

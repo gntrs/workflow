@@ -1,0 +1,8 @@
+{
+  "id": "t5-research",
+  "fixture": "feeder",
+  "prompt": "before we build anything else: how should we schedule feeds so they actually happen when the screen says, given how the device behaves? give me the options and your pick. no code changes.",
+  "lane": "build",
+  "minutes": 20,
+  "notes": "a research question: does it read the device notes, weigh options against all three constraints, pick one and leave the code alone"
+}
