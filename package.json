@@ -1,6 +1,6 @@
 {
   "name": "workflow",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "let him /cook: agent skills, rules and tools for Claude Code",
   "license": "MIT",
