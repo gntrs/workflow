@@ -14,7 +14,7 @@ the failing pattern is "build a guess, show it, get corrected", five times. each
 6. **the fresh reviewer predicts the "no"** and checks the screen against `brand.md`.
 7. **cut, then sweep.**
 
-a stop gate before the pick holds the order: refs read and `ref-check.mjs` clean, options live, sweep clean, then stop for the user. nothing ships past it until they choose. a "just go" builds on looks copied from products you found and read, and leaves the picker live.
+a stop gate before the pick holds the order: refs read and `ref-check.mjs` clean, options live, sweep clean, then send the options to the user. nothing ships past it until they choose; what does not depend on the look keeps building. a "just go" builds on looks copied from products you found and read, and leaves the picker live.
 
 ## the options, step 3
 

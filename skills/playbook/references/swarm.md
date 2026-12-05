@@ -26,6 +26,8 @@ recon (read only)              -> pstack `how`, 1 to 2 explorers
   -> cold read of the plan     -> one reviewer, minutes
   -> build (each writer owns   -> under the cap in `cook`, one writer per worktree,
      its own new directory)       or per directory when disk is under 8 GB
+       asks between lanes -> one asks file in the coordinator's tree, its
+                             absolute path in every brief (`briefs.md`)
        each lands -> verified at once, slot refilled
   -> integrate (ONE agent, the only one allowed on shared files)
   -> design polish (visual layer only, no logic, `design`)

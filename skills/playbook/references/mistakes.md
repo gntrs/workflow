@@ -12,7 +12,7 @@ part of `playbook`. the one ledger. each of these cost real time. one line of wh
 
 3. **nearly undid something the user was asking about.**
    happened: a precautionary delete while they were mid question about it.
-   rule: reversible is not free. say what you would do and wait.
+   rule: undoing or deleting what the user made or asks about waits, per `briefs.md`, decide or wait.
 
 4. **"fixed" that was still broken, many times over.**
    happened: the most common correction across weeks of work, mostly UI rounds judged off a screenshot.

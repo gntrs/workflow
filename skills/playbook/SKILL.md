@@ -40,7 +40,7 @@ read `git remote -v` and the repo's gitignored `.claude/CLAUDE.md` if one exists
 - do not ask when a sensible default exists. make the call, state it, keep going. two or three taste calls at the end, your pick named first.
 - diagnose the real problem, not only the stated one, and flag adjacent things that matter in one line each.
 - name the most likely thing to break, loudly, before it breaks.
-- **undoing is still an action.** when something the user can see is in doubt, say what you would do and wait. reversible is not free.
+- **undoing is still an action.** reversible work on the task you decide. undoing or deleting what the user made or is asking about waits. the rule: `references/briefs.md`, decide or wait.
 - never comment on typos or rushed typing. parse it and move.
 
 | the user says | means |
@@ -83,7 +83,7 @@ swarm shapes, who does what in a big run, and the review-earlier rules: `referen
 5. **verify the deploy, not the checkmark.** fetch the live bundle, grep for a marker from this round.
 6. **state the fallback loudly.** any failure path surfaces a reason to the user or the log.
 7. **no subagent commits, pushes or comments.** only the main thread, only with the user's yes or inside a run grant.
-8. **the user's words verbatim** in the brief, not your summary of them.
+8. **the user's words verbatim** in the brief, not your summary of them. the rest of the brief follows `references/briefs.md`.
 9. **the report goes to a file** the brief names (scratchpad or `.claude/`), with a three line summary back. a long report pasted into the coordinator fills its context.
 
 ## speed, without losing the outcome
@@ -107,4 +107,4 @@ read `references/mistakes.md` before a build.
 
 ## references
 
-one read away: `notes.md` (where plans, log and open items live, with or without the brain), `swarm.md` (shapes, who does what, review earlier), `deploy.md` (branches, commit voice, main, versions, release notes, strip list, PR comments), `debugging.md` (doctrine, browser traps, no-browser verify), `research.md` (research swarm and its sourcing rules), `mistakes.md`. visual work and artifacts: `design`. anything a human reads: `write`.
+one read away: `briefs.md` (how to ask, how to brief a builder, what to do when the user is away, worked examples), `notes.md` (where plans, log and open items live, with or without the brain), `swarm.md` (shapes, who does what, review earlier), `deploy.md` (branches, commit voice, main, versions, release notes, strip list, PR comments), `debugging.md` (doctrine, browser traps, no-browser verify), `research.md` (research swarm and its sourcing rules), `mistakes.md`. visual work and artifacts: `design`. anything a human reads: `write`.

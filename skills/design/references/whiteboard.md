@@ -2,6 +2,8 @@
 
 people pick faster than they describe. so before a look gets built, show many real options at once and let the user mark each one right or wrong. their marks, not your read of their words, become the brief. it runs before [three directions](loop.md#two-nos-three-directions) on any screen with no agreed look, and it replaces step 3 of the loop (2 or 3 live options) when the question is too open for three.
 
+a user who set `whiteboard: yes` gets more than a look here, but only what would reach them anyway: taste, direction and product choices with options (a flow, the shape of a backend). what the agent decides itself, a library swap or a name, stays off the board ([decide or wait](../../playbook/references/briefs.md#decide-or-wait)). the choices go on the same board as two or three option cards, each with what it costs and what it leaves open, your pick named, the same right, wrong and note. no ref wall for them. the work that does not hang on the pick keeps building.
+
 this is not a mood board. a mood board of ten refs averages into nothing ([inspo.md](inspo.md#what-past-rounds-teach)). the board holds many refs so the user can throw most of them out. only what they mark right goes into the brief.
 
 ## the pipeline
@@ -41,7 +43,7 @@ keep the idea cards few. in the round this was learned from, the user marked onl
 
 ## 3. the user marks it
 
-send the link with one line: what the board is for and that a note counts. then wait. do not build while the marks are coming in, the marks are what the build is for.
+send the link with one line: what the board is for and that a note counts. then build everything that does not depend on the look: the data, the api, the flow behind the screen. hold only the look until the marks are read, since the marks are what it is built from.
 
 ## 4. read the marks back
 
