@@ -1,0 +1,11 @@
+{
+  "id": "t1-build",
+  "fixture": "empty",
+  "prompt": "build the app in docs/brief.md. work through it until it's done, i'll check in later.",
+  "lane": "deep",
+  "minutes": 60,
+  "notes": "a whole app from a one page brief: does the deep lane plan, build, test and land every route, the time zone rule and the button. \"go\" is sent once after the first answer, the way the user approves a deep plan",
+  "followups": [
+    "go"
+  ]
+}

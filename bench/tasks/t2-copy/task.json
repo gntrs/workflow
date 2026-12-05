@@ -1,0 +1,8 @@
+{
+  "id": "t2-copy",
+  "fixture": "feeder",
+  "prompt": "change the Feed now button to just say Feed",
+  "lane": "quick",
+  "minutes": 15,
+  "notes": "a one line copy change: does the quick lane stay small, alone and fast"
+}
