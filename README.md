@@ -158,8 +158,8 @@ these load on their own:
 - **the coordinator doesn't build,** so its context stays small.
 - **a new ask gets its own lane,** never queued behind the batch.
 - **two checks.** a fast one before every preview, the full suite before ship.
-- **it never sits waiting on you.** a question parks with a default and the work moves on. your questions arrive together, the taste calls as two or three options. builders that need something from each other ask each other, not you.
-- **it can watch your plan's limits,** once you let your statusline hand them over (SETUP has the one line). near the 5 hour limit it finishes what is running and waits for the reset. near the weekly one it asks once: stop, keep going, or go cheaper and slower.
+- **it never sits waiting on you.** a question parks with a default and the work moves on. your questions arrive together, the taste calls as two or three options. builders that need something from each other leave it in one asks file the coordinator answers, not you.
+- **it can watch your plan's limits,** once you let your statusline hand them over (SETUP has the one line). near the 5 hour limit it finishes what is running and waits for the reset, whatever the week says. near the weekly one it asks once: stop, keep going, or go cheaper and slower, and goes cheaper and slower until you answer.
 
 ### how to ask
 

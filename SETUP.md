@@ -33,6 +33,8 @@ then one message, numbered, each question with the default you will use if they 
 5. **writing voice.** how text should sound (lowercase or not, formal or not), banned words. default: the plain style in `skills/write`.
 6. **ask before anything leaves.** add an ask list to `~/.claude/settings.json`, so claude code itself stops before a push, merge, pr, release or deploy command, whatever a skill says? default: yes. without it, "nothing leaves without your yes" is a rule the agent follows, not one the app enforces.
 7. **parallel agents.** default from what you measured (cook reads ram, a running docker vm and free disk every time). ask only if they run several sessions at once or a heavy local stack.
+8. **budget.** only on a plan with usage limits. let the statusline hand the 5 hour and 7 day limits to cook (it edits their statusline script)? default: no. if yes: the floor, the percent of the week left untouched, default 5. and when the week runs low, should cook ask them or decide? default: decide.
+9. **whiteboard.** before a new look gets built, pick from a board of real references and small mocks? default: no.
 
 ## 2. install
 
@@ -63,10 +65,23 @@ one file: `~/.claude/RULES.local.md`. the installer created it, never writes it 
 | voice | per answer 5 |
 | parallel agents | a lower ceiling, only if they asked. the disk floor (8 gb free before a worktree) stays. already under it: tell them worktrees stay off until they free space |
 | extra steps | anything they want run before a task, before `/ship` or after a push, and strings that must never leave the machine |
-| budget | only on a plan with usage limits: the floor they want left untouched, and whether cook asks or decides when the week runs low |
-| how you decide | `whiteboard: yes` if they like picking from a board |
+| budget | per answer 8, only on a plan with usage limits: the floor they want left untouched, and whether cook asks or decides when the week runs low |
+| how you decide | `whiteboard: yes` per answer 9 |
 
-the budget check needs the statusline to hand over the limits. only with their yes, since it edits their statusline: in the script their `statusLine` setting runs, keep the input once and tap it, `input=$(cat); printf '%s' "$input" | node ~/.claude/tools/limits.mjs --tap >/dev/null 2>&1 || true`, then go on using `$input` where the script read stdin before. no statusline yet: a one line script that taps and prints nothing is enough. the `|| true` keeps the line alive when node is missing or the script runs under `set -e`.
+the budget check needs the statusline to hand over the limits. only with their yes to answer 8, since it edits their statusline. in the script their `statusLine` setting runs, keep the input once, tap it, then go on using the kept input where the script read stdin before:
+
+- bash: `input=$(cat); printf '%s' "$input" | node ~/.claude/tools/limits.mjs --tap >/dev/null 2>&1 || true`, then `$input`. the `|| true` keeps the line alive when node is missing or the script runs under `set -e`.
+- powershell, on windows: `$in = [Console]::In.ReadToEnd(); try { $in | node "$HOME\.claude\tools\limits.mjs" --tap *> $null } catch {}`, then `$in` (not `$input`, which powershell keeps for itself). the `try` keeps the line alive when node is missing.
+
+no statusline yet: a one line script that taps and prints nothing is enough.
+
+check it, before and after the edit:
+
+1. save a sample input to a file outside the repo, `sample.json`: `{"model":{"display_name":"test"},"workspace":{"current_dir":"/tmp"},"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":4102444800},"seven_day":{"used_percentage":30,"resets_at":4102444800}}}`. `resets_at` is unix epoch seconds, as claude code sends it.
+2. before the edit, run their `statusLine` command on it: `<command> < sample.json > before.txt` (powershell: `Get-Content sample.json -Raw | <command> > before.txt`).
+3. after the edit, the same into `after.txt`. `diff before.txt after.txt` (powershell: `Compare-Object (Get-Content before.txt) (Get-Content after.txt)`) prints nothing, apart from a clock or anything else that changes on its own. any other difference: undo the edit.
+4. `~/.claude/usage/limits.json` now exists with `"used":12` and `"used":30`, and `node ~/.claude/tools/limits.mjs` prints a line starting `plenty`. the next real statusline refresh overwrites the sample.
+5. the live tap: delete `~/.claude/usage/limits.json`, open a new claude code session in any folder and send one message. the file comes back with a fresh `written_at` and a `resets_at` on each window. no file: the line is not in the script the `statusLine` setting runs, or the plan sends no limits. a file with `resets_at` as `null`: the plan sends no reset time, and cook treats a tight week as far from its reset.
 
 pstack on: `~/.claude/skills/pstack/models.md` is theirs too, created once and never written again. it ships with every role on `inherit-parent`. put the same model names there only if they want a role pinned.
 
@@ -86,6 +101,7 @@ say what you ran, not what you read.
 4. pstack yes: `claude plugin list` shows pstack.
 5. brain yes: `ls ~/vault` shows `HOME.md`, `now.md`, `projects/`.
 6. permissions yes: `grep -n 'git push' ~/.claude/settings.json` shows the ask rule.
+7. budget yes: the before and after check in section 3 ran, the outputs matched, and the live tap wrote `limits.json` with `resets_at`.
 
 then hand them this, numbered:
 

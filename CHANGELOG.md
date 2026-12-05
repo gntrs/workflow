@@ -8,15 +8,15 @@ newest first. the installer prints the version it had and the one it wrote.
 
 not benchmarked yet. the bench that measures these against 1.3.0 comes next.
 
-- **never sit waiting on you.** a question that blocks one piece parks with a default, and the work moves on. the questions reach you together, ordered by what each unblocks. reversible calls the agent makes and reports. outward, irreversible or taste calls stay open, with the plain version behind a seam.
+- **never sit waiting on you.** a question that blocks one piece parks with a default, and the work moves on. `/deep` with you away no longer holds its builders at the gate: the plan's decisions park with defaults, builders stage and log without a grant, and one ping brings the plan and the grant question. the questions reach you together, ordered by what each unblocks. reversible work on the task the agent decides and reports. undoing or deleting something you made or asked about still waits. outward, irreversible or taste calls stay open, with the plain version behind a seam.
 - **you own taste, the agent owns execution.** taste calls come as two or three variations, the pick first.
-- **lanes talk to each other, not to you.** a builder that needs something from another lane asks it directly, or through the run's asks file, and keeps building.
+- **lanes talk to each other, not to you.** a builder that needs something from another lane writes it to the coordinator's asks file (the absolute path is in its brief, so a builder in its own worktree finds the same file), keeps building, re-reads the file before it reports and names any unanswered ask as open. the coordinator answers and continues that same builder with the answer.
 - **one brief shape**, for you asking and for cook briefing builders: what, preferences, what is known, research only when unsure, variations, the finish line as numbers. worked examples on an abstract app in `skills/playbook/references/briefs.md`.
-- **the whiteboard as a preference.** `whiteboard: yes` in `RULES.local.md` puts a look or an inspiration you name on a board you mark, while everything else keeps building.
-- **the budget check.** `tools/limits.mjs` taps the 5 hour and 7 day limits your statusline already receives (an opt in line, SETUP section 3), and cook reads them three times a task: plenty, finish and wait for the 5 hour reset, go full before a weekly reset, or ask once when the week runs low. a floor you set. api keys and plans with no limits change nothing.
+- **the whiteboard as a preference.** `whiteboard: yes` in `RULES.local.md` puts what would reach you anyway (taste, direction, product choices with options: a look, a flow, a backend shape) and every inspiration you name on a board you mark. calls the agent makes itself, a library or a name, stay off it. while you mark, everything that does not hang on the pick keeps building; only what is on the board waits for your marks.
+- **the budget check.** `tools/limits.mjs` taps the 5 hour and 7 day limits your statusline already receives (an opt in line for bash or powershell, SETUP section 3, with a before and after check), and cook reads them at the start of a task, before a fan out, as each lane lands and on each wake: plenty, finish and wait for the 5 hour reset, go full before a weekly reset, reading again as each lane lands and stopping with your floor left, or ask once when the week runs low, going cheaper and slower until you answer. away (you said so, a `/deep` run grant, or no reply since the last ping): no ask, cheaper and slower. a floor you set, `5` or `5%`; a bad floor warns and falls back to 5%, the read never fails. api keys and plans with no limits change nothing.
+- **cook is shorter.** `cook/SKILL.md` went from 2,546 words in 1.3.0 to 1,498. the commands, the reasons and the short asks table moved to `cook/references/lanes.md`. no rule dropped. loading the playbook only on build and deep, and trimming the skill descriptions, is deferred to the bench: it ships only if the bench shows same quality.
 
 ### /wrapped
-
 
 `/wrapped` gets five new scenes and a sharper count:
 

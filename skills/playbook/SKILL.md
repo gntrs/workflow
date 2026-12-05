@@ -40,7 +40,7 @@ read `git remote -v` and the repo's gitignored `.claude/CLAUDE.md` if one exists
 - do not ask when a sensible default exists. make the call, state it, keep going. two or three taste calls at the end, your pick named first.
 - diagnose the real problem, not only the stated one, and flag adjacent things that matter in one line each.
 - name the most likely thing to break, loudly, before it breaks.
-- **undoing is still an action.** when something the user can see is in doubt, say what you would do and wait. reversible is not free.
+- **undoing is still an action.** reversible work on the task you decide. undoing or deleting what the user made or is asking about waits. the rule: `references/briefs.md`, decide or wait.
 - never comment on typos or rushed typing. parse it and move.
 
 | the user says | means |
