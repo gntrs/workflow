@@ -71,7 +71,7 @@ export function decide(snap, { now = Date.now(), ...o } = {}) {
   const h5 = hoursTo(five?.resets_at, now), h7 = hoursTo(week?.resets_at, now)
   // order: the floor, then the 5 hour wall, then the week. a run that hits the 5 hour wall stops mid lane whatever the week says
   if (week && 100 - week.used <= c.floor) return { state: 'week-at-floor', move: 'stop: start nothing new, park the rest in ## cooking, say when it resets', why: `7d ${Math.round(week.used)}% used, floor ${c.floor}%, ${fmt(h7)}` }
-  if (five && five.used >= c.fiveHourTight) return { state: 'five-hour-tight', move: 'finish the lane in flight, park the rest in ## cooking, wake after the reset', why: `5h ${Math.round(five.used)}% used, ${fmt(h5)}` }
+  if (five && five.used >= c.fiveHourTight) return { state: 'five-hour-tight', move: 'finish the lane in flight, park the rest in ## cooking, resume after the reset (/loop or a wakeup, else say when it resets)', why: `5h ${Math.round(five.used)}% used, ${fmt(h5)}` }
   if (week && week.used >= c.weekTight) {
     if (h7 != null && h7 <= c.resetSoonHours) return { state: 'week-tight-reset-soon', move: `go full on what matters now, read again as each lane lands so the floor is not overrun, stop with ${c.floor}% left`, why: `7d ${Math.round(week.used)}% used, ${fmt(h7)}` }
     return { state: 'week-tight-reset-far', move: 'ask once: stop here, continue, or cheaper and slower (lower effort, fewer agents in flight, no second family). cheaper and slower is the default: keep going on it until the answer comes. the user away, or ## budget says decide: take it without asking, say so in the recap', why: `7d ${Math.round(week.used)}% used, ${fmt(h7)}` }

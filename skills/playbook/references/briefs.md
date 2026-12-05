@@ -35,7 +35,7 @@ builders are subagents. they cannot message each other, and each may sit in its 
 
 ## when the user is away
 
-the user is away when any of these holds: they said so, a `/deep` run grant is in force, or no reply has come since your last ping. this is the one definition. cook and the budget check point here.
+the user is away when they said so or a `/deep` run grant is in force. silence alone does not count: nothing wakes the agent to notice it. this is the one definition. cook and the budget check point here.
 
 - a question that blocks one piece parks under `## the user, now` with a default, and the agent moves to the next piece that does not depend on it. it never sits and waits.
 - what to decide and what to leave open: [decide or wait](#decide-or-wait). being away changes neither list.

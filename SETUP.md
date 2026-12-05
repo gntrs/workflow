@@ -33,7 +33,7 @@ then one message, numbered, each question with the default you will use if they 
 5. **writing voice.** how text should sound (lowercase or not, formal or not), banned words. default: the plain style in `skills/write`.
 6. **ask before anything leaves.** add an ask list to `~/.claude/settings.json`, so claude code itself stops before a push, merge, pr, release or deploy command, whatever a skill says? default: yes. without it, "nothing leaves without your yes" is a rule the agent follows, not one the app enforces.
 7. **parallel agents.** default from what you measured (cook reads ram, a running docker vm and free disk every time). ask only if they run several sessions at once or a heavy local stack.
-8. **budget.** only on a plan with usage limits. let the statusline hand the 5 hour and 7 day limits to cook (it edits their statusline script)? default: no. if yes: the floor, the percent of the week left untouched, default 5. and when the week runs low, should cook ask them or decide? default: decide.
+8. **budget.** only on a plan with usage limits. let the statusline hand the 5 hour and 7 day limits to cook (it edits their statusline script)? default: no. if yes: the floor, the percent of the week left untouched, default 5. and when the week runs low, should cook ask them once or decide? default: ask once, going cheaper and slower until they answer.
 9. **whiteboard.** before a new look gets built, pick from a board of real references and small mocks? default: no.
 
 ## 2. install
