@@ -297,7 +297,6 @@ function renderPage(cur, base, opts) {
   const both = base ? new Set([...cur.tasks.keys()].filter((t) => base.tasks.has(t))) : null;
   const S = summarize(cur, both);
   const B = base ? summarize(base, both) : null;
-  const allTasks = cur.tasks.size;
   const budget = { left: IMAGE_BUDGET };
   const taskNames = [...new Set([...cur.tasks.keys(), ...(base ? base.tasks.keys() : [])])].sort();
   const runsOf = (res, t) => (res && res.tasks.get(t)) || [];
