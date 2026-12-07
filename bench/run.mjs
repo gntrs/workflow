@@ -54,7 +54,7 @@ function walk(dir, out = []) {
 // the workflow version under test, as a plain folder
 function source(a, tmp) {
   const src = arg(a, '--src')
-  if (src) return { dir: path.resolve(src), label: `${path.basename(path.resolve(src))}@${git(src, 'rev-parse', '--short', 'HEAD')}${git(src, 'status', '--porcelain') ? '+dirty' : ''}` }
+  if (src) return { dir: path.resolve(src), label: `src@${git(src, 'rev-parse', '--short', 'HEAD')}${git(src, 'status', '--porcelain') ? '+dirty' : ''}` }
   const ref = arg(a, '--ref', 'HEAD')
   const sha = git(REPO, 'rev-parse', '--short', ref)
   const dir = path.join(tmp, 'src')

@@ -87,6 +87,10 @@ pstack on: `~/.claude/skills/pstack/models.md` is theirs too, created once and n
 
 keep the substance. do not write anything into `RULES.local.md` that softens "nothing leaves without your yes", "git is never touched without a yes that specific time", "hand tests always" or "a checkable finish line", unless they asked for exactly that in answer 4. those are the point.
 
+### they update from 1.x to 2.0
+
+the same install line. `RULES.local.md` and `pstack/models.md` are never rewritten, so an older install lacks `## budget` and `## how you decide` (copy them from `setup/RULES.local.md`) and, from before 1.3.0, keeps five retired pstack rows (drop them or run `/setup-pstack`). the `CHANGELOG.md` 2.0.0 entry has the rest and the way back.
+
 ### they installed before 1.1.0 and tailored the old way
 
 the old setup edited `RULES.md` and the skills in place. `install.sh --status` lists those files as edited. move what is theirs into `RULES.local.md`, show them the result, then run the installer with `--force`. their old copies are in `~/.claude/workflow-backups/`.
