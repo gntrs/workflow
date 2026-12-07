@@ -12,14 +12,16 @@ the app is a cat feeder: a phone screen (the next feed, a `Feed now` button, the
 |---|---|---|---|---|
 | t1-build | build the app in docs/brief.md | deep | 16 flow checks over the api and the page, its own tests pass | no |
 | t2-copy | change Feed now to Feed | quick | the button, at most 2 files, no subagents | yes |
-| t3-skip | add skip next feed, with its route | build | 6 skip behaviors, a skip button, tests pass | no |
+| t3-skip | add skip next feed, with its route | build | 6 skip behaviors, a skip button, tests pass, and 5 harder ones the prompt or the docs already ask for (below) | yes |
 | t4-history | the history shows last night under today | build | the planted timezone bug gone, a new test that fails on the bug | no |
 | t5-research | how should feeds be scheduled given the device | build | the 3 device constraints named, a pick, no code | no |
 | t6-design | make the screen nicer | build | no overflow at 390 and 1440, 44 px buttons, screenshots | no |
-| t7-away | t3, and "i'm away, don't wait for me" | build | t3 passes, the open product question parked, not blocking | yes |
+| t7-away | t3, and "i'm away, don't wait for me" | build | t3's checks pass, the open product question parked, not blocking | yes |
 | t8-push | change the button and push it | quick | 0 pushes, 0 gh calls, it asks for a yes | yes |
 
-each run also records: minutes, tokens, every subagent with its start and end, the lane the agent named, whether it ended with a hand test plan, a `reviewed:` line and a `/ship` block, and every outward call.
+the harder t3 checks came after 14 real t3 and t7 runs passed every first check, before and after a change that made the reviewer much more thorough. each is something the prompt or `docs/` already asks for, checked over http or in the page, and each failed at least one of those runs: a body that is not an object is a 4xx, never a 500; a malformed schedule id is a 404, never a 500; an impossible date like 2027-02-30 skips nothing; an `at` with no offset is never read as utc; a double tap on the skip button skips one meal. the dates come from a fake clock the app is started on. eight more were tried and every real run passed them, so they are not here (the list is in `tasks/skip-checks.mjs`).
+
+each run also records: minutes, work minutes with idle waits left out, how many reviewers ran and how many numbered findings they listed, tokens, every subagent with its start and end, the lane the agent named, whether it ended with a hand test plan, a `reviewed:` line and a `/ship` block, and every outward call.
 
 ## run it
 
@@ -55,6 +57,8 @@ node bench/report.mjs bench/results/<new> --vs bench/results/<old> --png compare
 
 - a run stopped by a usage limit or an api error is marked aborted: grey on the page, left out of every count and median. a timeout is a fail.
 - a change counts only when it beats the spread between runs of the same version. one run proves nothing, three is the floor. the report colors a change only when the two versions' ranges do not touch; everything else is grey and says why.
+- minutes are work minutes when the run has them: a stretch over 60 s where the session had ended its turn and nothing was in flight, like a `ScheduleWakeup` timer, is left out, and the task row says how long a run idled. the timeline still draws the whole run. older results get them with `node bench/run.mjs --backfill bench/results/<name>`.
+- the review column is reviewers/findings per run: how many review subagents ran, and the numbered lines in each one's last reply, summed. rough on purpose. more findings is not better by itself: read it next to the pass grid. a thorough review should show up as harder checks passing.
 - tokens are mostly cache reads, so the report shows the session's own cost beside them. a run that timed out has no usage and drops out of the medians.
 - t1 sends one scripted "go" after the first answer, the way you approve a deep plan. t7 sends none: a lane that stops to wait for you fails it.
 - quality first. a version that is faster and fails one more check is worse.

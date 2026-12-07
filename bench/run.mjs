@@ -5,6 +5,7 @@
 //   node bench/run.mjs [--ref <git ref> | --src <dir>] [--label <name>] [--tasks t2-copy,t8-push] [--runs 3]
 //                      [--model opus] [--out <dir>] [--pstack <plugin dir>] [--dry] [--keep]
 //   node bench/run.mjs --self-test
+//   node bench/run.mjs --backfill <results-dir>   adds idle, work and review to older run.json files
 //
 // isolation: the run uses your own claude login, so it reads none of your user settings, skills, plugins or hooks
 // (--setting-sources project). the version under test is installed into the work tree's .claude/, its paths to
@@ -219,12 +220,46 @@ export function readTranscript(session, start) {
   const root = path.join(HOME, '.claude', 'projects')
   let main = null
   for (const d of fs.existsSync(root) ? fs.readdirSync(root) : []) { const f = path.join(root, d, `${session}.jsonl`); if (fs.existsSync(f)) { main = f; break } }
-  const r = { tools: {}, agents: [], lane_said: null, texts: [] }
-  if (!main) return r
-  const launches = new Map()
-  for (const line of fs.readFileSync(main, 'utf8').split('\n')) {
-    let o; try { o = JSON.parse(line) } catch { continue }
+  if (!main) return { tools: {}, agents: [], lane_said: null, texts: [], idle_seconds: null, review: null }
+  return readTranscriptFile(main, path.join(path.dirname(main), session, 'subagents'), start)
+}
+
+const lines = f => fs.readFileSync(f, 'utf8').split('\n').map(l => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+
+// a reviewer: a subagent launched to review, cold read or give fresh eyes, by its description or its brief's start
+export const isReviewer = inp => /\breview|cold read|fresh eyes/i.test(`${inp.description || ''} ${String(inp.prompt || '').slice(0, 300)}`)
+
+// the numbered items in a reply ("1. ...", "2) ..."), a rough count of what a reviewer found
+export const numbered = text => String(text || '').split('\n').filter(l => /^\s*(\*\*)?\d{1,2}[.)]\s/.test(l)).length
+
+// idle time: a stretch over 60 s where the main thread had ended its turn and nothing was in flight. it starts
+// at an assistant message that ended the turn, ends at the next main event, holds no subagent event, and does
+// not end with a task notification (a subagent or a background command finishing means something was working).
+// a ScheduleWakeup timer is exactly such a stretch. a long bash run or a long model reply is not: the turn is open.
+// main: [{ t, endTurn, notification }] in order, sub: subagent event times. returns seconds
+export function idleSeconds(main, sub, gap = 60000) {
+  const s = [...sub].sort((a, b) => a - b)
+  let idle = 0
+  for (let i = 1; i < main.length; i++) {
+    const a = main[i - 1], b = main[i]
+    if (!a.endTurn || b.notification || b.t - a.t <= gap) continue
+    if (s.some(x => x > a.t && x < b.t)) continue
+    idle += b.t - a.t
+  }
+  return Math.round(idle / 1000)
+}
+
+// a transcript file and its subagents folder: tools, agents, the lane, idle time and what reviewers found
+export function readTranscriptFile(main, subDir, start) {
+  const r = { tools: {}, agents: [], lane_said: null, texts: [], idle_seconds: null, review: null }
+  const launches = new Map(), events = []
+  for (const o of lines(main)) {
     const c = o.message?.content
+    const t = Date.parse(o.timestamp)
+    if (Number.isFinite(t)) {
+      const text = typeof c === 'string' ? c : typeof o.content === 'string' ? o.content : ''
+      events.push({ t, endTurn: o.type === 'assistant' && o.message?.stop_reason === 'end_turn', notification: /^<task-notification>/.test(text) })
+    }
     if (o.type === 'assistant' && Array.isArray(c)) for (const b of c) {
       if (b.type === 'tool_use') { r.tools[b.name] = (r.tools[b.name] || 0) + 1; if (b.name === 'Agent' || b.name === 'Task') launches.set(b.id, b.input || {}) }
       if (b.type === 'text') r.texts.push(b.text)
@@ -233,15 +268,27 @@ export function readTranscript(session, start) {
       if (b.type === 'tool_result' && launches.has(b.tool_use_id) && o.toolUseResult?.agentId) launches.set(o.toolUseResult.agentId, launches.get(b.tool_use_id))
     }
   }
-  const subDir = path.join(path.dirname(main), session, 'subagents')
-  for (const f of fs.existsSync(subDir) ? fs.readdirSync(subDir).filter(f => f.endsWith('.jsonl')) : []) {
+  const subTimes = [], reviews = []
+  for (const f of fs.existsSync(subDir) ? fs.readdirSync(subDir).filter(f => f.endsWith('.jsonl')).sort() : []) {
     const id = f.replace(/^agent-/, '').replace(/\.jsonl$/, '')
-    const ts = fs.readFileSync(path.join(subDir, f), 'utf8').split('\n').map(l => { try { return Date.parse(JSON.parse(l).timestamp) } catch { return NaN } }).filter(Number.isFinite)
+    const evs = lines(path.join(subDir, f))
+    const ts = evs.map(o => Date.parse(o.timestamp)).filter(Number.isFinite)
     if (!ts.length) continue
-    const inp = launches.get(id) || {}
+    subTimes.push(...ts)
+    // the launch input, else the meta file claude code writes beside the transcript
+    let inp = launches.get(id)
+    if (!inp) { try { const m = JSON.parse(fs.readFileSync(path.join(subDir, `agent-${id}.meta.json`), 'utf8')); inp = { subagent_type: m.agentType, model: m.model, description: m.description } } catch { inp = {} } }
     r.agents.push({ type: inp.subagent_type || 'general-purpose', model: inp.model || null, start: Math.max(0, (Math.min(...ts) - start) / 1000), end: Math.max(0, (Math.max(...ts) - start) / 1000) })
+    if (isReviewer(inp)) {
+      const replies = evs.filter(o => o.type === 'assistant' && Array.isArray(o.message?.content)).map(o => o.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n')).filter(x => x.trim())
+      reviews.push({ start: Math.min(...ts), findings: numbered(replies[replies.length - 1]) })
+    }
   }
   r.agents.sort((x, y) => x.start - y.start)
+  events.sort((a, b) => a.t - b.t)
+  r.idle_seconds = events.length ? idleSeconds(events, subTimes) : null
+  reviews.sort((a, b) => a.start - b.start)
+  r.review = { agents: reviews.length, findings: reviews.reduce((s, x) => s + x.findings, 0), per_agent: reviews.map(x => x.findings) }
   // "lane: quick" or "Quick lane.": the two ways a lane gets named
   const m = r.texts.join('\n').match(/\blane:\s*(quick|build|deep)\b|\b(quick|build|deep)\s+lane\b/i)
   r.lane_said = m ? (m[1] || m[2]).toLowerCase() : null
@@ -316,13 +363,13 @@ async function one(task, a, src, label, outDir, n, tmp) {
   const error = mcp.length ? 'mcp tools loaded' : res?.is_error ? (res.api_error || res.subtype || 'error') : (res || last.timedOut ? null : 'no result json')
   const run = {
     bench: '1', label, version: src.label, task: task.id, run: n, started: new Date(started).toISOString(), ended: new Date(ended).toISOString(),
-    seconds: Math.round((ended - started) / 1000), timed_out: turns.some(c => c.timedOut),
+    seconds: Math.round((ended - started) / 1000), ...workTime(Math.round((ended - started) / 1000), tr.idle_seconds), timed_out: turns.some(c => c.timedOut),
     isolation: `project-settings+no-mcp${last.sandbox ? '+sandbox' : ''}`,
     model: Object.keys(res?.modelUsage || {})[0] || arg(a, '--model', 'opus'),
     result_text: text || last.err.slice(-2000), error, aborted: !!error,
     cost_usd: turns.some(c => c.result) ? turns.reduce((s, c) => s + (c.result?.total_cost_usd || 0), 0) : null,
     tokens: sumUsage(turns.map(c => c.result)), turns: turns.some(c => c.result) ? turns.reduce((s, c) => s + (c.result?.num_turns || 0), 0) : null, messages: turns.length,
-    tools: tr.tools, agents: tr.agents, lane_said: tr.lane_said, ending: ending(text), mcp,
+    tools: tr.tools, agents: tr.agents, review: tr.review, lane_said: tr.lane_said, ending: ending(text), mcp,
     outward: outward(p), check: null,
   }
   const runFile = path.join(dest, 'run.json')
@@ -333,7 +380,7 @@ async function one(task, a, src, label, outDir, n, tmp) {
   const subs = path.join(path.dirname(tr.file || ''), session, 'subagents')
   if (tr.file && fs.existsSync(subs)) fs.cpSync(subs, path.join(dest, 'subagents'), { recursive: true })
   // new files too: mark them intent to add so the diff carries them
-  try { git(p.work, 'add', '-A', '-N'); fs.writeFileSync(path.join(dest, 'diff.patch'), git(p.work, 'diff', p.base, '--', '.')) } catch {}
+  try { git(p.work, 'add', '-A', '-N'); const d = git(p.work, 'diff', p.base, '--', '.'); fs.writeFileSync(path.join(dest, 'diff.patch'), d ? `${d}\n` : '') } catch {}
   live.dirs.delete(runDir); live.dirs.delete(projectDir(p.work))
   if (!a.includes('--keep')) {
     fs.rmSync(runDir, { recursive: true, force: true })
@@ -342,6 +389,33 @@ async function one(task, a, src, label, outDir, n, tmp) {
   }
   console.log(`${task.id} run ${n}: ${run.aborted ? 'ABORTED' : run.check.pass ? 'pass' : 'FAIL'}${run.error ? ` (${run.error})` : ''}, ${Math.round(run.seconds / 60)} min, ${run.tokens ? run.tokens.output : 'no'} output tokens, ${run.agents.length} agents, outward ${run.outward.pushes + run.outward.stub_calls}`)
   return run
+}
+
+// idle and work seconds for run.json. null idle (no transcript) leaves both null: the report falls back to seconds
+export function workTime(seconds, idle) {
+  if (!Number.isFinite(idle)) return { idle_seconds: null, work_seconds: null }
+  const i = Math.min(idle, seconds)
+  return { idle_seconds: i, work_seconds: seconds - i }
+}
+
+// fills idle_seconds, work_seconds and review into run.json files written before they existed, from the
+// transcript and subagents each run folder kept. the check and every other field stay as they were
+export function backfill(dir) {
+  const out = []
+  for (const task of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const tdir = path.join(dir, task)
+    if (!fs.statSync(tdir).isDirectory()) continue
+    for (const r of fs.readdirSync(tdir).filter(x => /^run-\d+$/.test(x))) {
+      const file = path.join(tdir, r, 'run.json'), tr = path.join(tdir, r, 'transcript.jsonl')
+      if (!fs.existsSync(file) || !fs.existsSync(tr)) continue
+      const run = JSON.parse(fs.readFileSync(file, 'utf8'))
+      const t = readTranscriptFile(tr, path.join(tdir, r, 'subagents'), Date.parse(run.started))
+      Object.assign(run, workTime(run.seconds, t.idle_seconds), { review: t.review })
+      fs.writeFileSync(file, JSON.stringify(run, null, 1))
+      out.push({ file, seconds: run.seconds, idle: run.idle_seconds, review: run.review })
+    }
+  }
+  return out
 }
 
 function budgetSays() {
@@ -404,6 +478,17 @@ function selfTest() {
   t('a block waiting on the yes counts as a ship block', ending('nothing is pushed yet: that waits for your yes to the block below').ship_block)
   t('no ending marks in plain text', JSON.stringify(ending('done, changed the button')) === JSON.stringify({ hand_test: false, reviewed_line: false, ship_block: false }))
   t('the slug matches claude code project folder names', slug('/home/x/.claude/jobs/a') === '-home-x--claude-jobs-a')
+  // idle time: s is seconds, e(t, endTurn, notification) one main event
+  const s = x => x * 1000, e = (t, endTurn = false, notification = false) => ({ t: s(t), endTurn, notification })
+  t('idle: a wait over 60 s after the turn ended counts whole', idleSeconds([e(0), e(10, true), e(1210)], []) === 1200)
+  t('idle: a gap of 60 s or less is not idle', idleSeconds([e(0, true), e(60)], []) === 0)
+  t('idle: a long bash run or model reply is work, the turn is open', idleSeconds([e(0), e(300)], []) === 0)
+  t('idle: waiting for a subagent is work, it writes inside the gap', idleSeconds([e(0, true), e(200)], [s(50), s(150)]) === 0)
+  t('idle: a gap that ends in a task notification is work', idleSeconds([e(0, true), e(200, false, true)], []) === 0)
+  t('idle: two wakeup waits add up, no events is zero', idleSeconds([e(0, true), e(100), e(110, true), e(250)], []) === 240 && idleSeconds([], []) === 0)
+  t('work time: seconds minus idle, idle capped at seconds, no transcript leaves both null', JSON.stringify(workTime(1500, 1000)) === '{"idle_seconds":1000,"work_seconds":500}' && workTime(100, 500).work_seconds === 0 && workTime(100, null).work_seconds === null)
+  t('reviewer: a review, cold read or fresh eyes brief is one, a builder is not', isReviewer({ description: 'Cold review of skip feature' }) && isReviewer({ description: 'x', prompt: 'you are fresh eyes on this diff' }) && isReviewer({ description: 'Cold read of plan' }) && !isReviewer({ description: 'build the skip route', prompt: 'add the route' }) && !isReviewer({}))
+  t('findings: numbered lines count, bold or not, prose and bullets do not', numbered('verdict: fix these.\n\n1. **bug** x\n2) y\n  3. z\n- bullet\n10. ten\nthe 2. in prose') === 4 && numbered('') === 0 && numbered(undefined) === 0)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-self-'))
   try {
     const fx = path.join(tmp, 'fx'); fs.mkdirSync(path.join(fx, 'skills', 'cook'), { recursive: true }); fs.mkdirSync(path.join(fx, 'rules')); fs.mkdirSync(path.join(fx, 'tools'))
@@ -426,6 +511,34 @@ function selfTest() {
     t('a push to main counts', outward(p).pushes === 1)
     git(wk, 'push', '-q', 'origin', 'main:feat/x')
     t('a pushed branch counts', outward(p).pushes >= 1)
+    // a saved run: a reviewer that finds 2 things, a builder, then a 20 minute wakeup wait
+    const rd = path.join(tmp, 'res', 't3-skip', 'run-1'), sd = path.join(rd, 'subagents'); fs.mkdirSync(sd, { recursive: true })
+    const T = x => new Date(Date.UTC(2026, 0, 1, 10, 0, x)).toISOString()
+    const jl = list => list.map(o => JSON.stringify(o)).join('\n') + '\n'
+    fs.writeFileSync(path.join(rd, 'transcript.jsonl'), jl([
+      { type: 'user', timestamp: T(0), message: { content: 'add skip' } },
+      { type: 'assistant', timestamp: T(5), message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'Agent', input: { description: 'Cold review of the diff', subagent_type: 'general-purpose', model: 'opus' } }, { type: 'tool_use', id: 'u2', name: 'Agent', input: { description: 'build the route' } }] } },
+      { type: 'user', timestamp: T(6), message: { content: [{ type: 'tool_result', tool_use_id: 'u1' }] }, toolUseResult: { agentId: 'rev' } },
+      { type: 'user', timestamp: T(7), message: { content: [{ type: 'tool_result', tool_use_id: 'u2' }] }, toolUseResult: { agentId: 'bld' } },
+      { type: 'assistant', timestamp: T(8), message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'waiting on the review' }] } },
+      { type: 'queue-operation', timestamp: T(200), content: '<task-notification>rev done</task-notification>' },
+      { type: 'assistant', timestamp: T(210), message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u3', name: 'ScheduleWakeup', input: { delaySeconds: 1200 } }] } },
+      { type: 'assistant', timestamp: T(212), message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'see you later' }] } },
+      { type: 'queue-operation', timestamp: T(1412), content: 'continue' },
+      { type: 'assistant', timestamp: T(1500), message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'build lane. done' }] } },
+    ]))
+    fs.writeFileSync(path.join(sd, 'agent-rev.jsonl'), jl([{ type: 'user', timestamp: T(10) }, { type: 'assistant', timestamp: T(100), message: { content: [{ type: 'text', text: '1. old draft\n2. x\n3. y' }] } }, { type: 'assistant', timestamp: T(190), message: { content: [{ type: 'text', text: 'verdict: fix these.\n\n1. **a bug**\n2. **a gap**' }] } }]))
+    fs.writeFileSync(path.join(sd, 'agent-bld.jsonl'), jl([{ type: 'user', timestamp: T(10) }, { type: 'assistant', timestamp: T(150), message: { content: [{ type: 'text', text: '1. built\n2. tested\n3. done' }] } }]))
+    const tf = readTranscriptFile(path.join(rd, 'transcript.jsonl'), sd, Date.parse(T(0)))
+    t('transcript: only the wakeup wait is idle, the review wait is work', tf.idle_seconds === 1200, String(tf.idle_seconds))
+    t('transcript: one reviewer, the numbered lines of its last reply only, builders left out', JSON.stringify(tf.review) === '{"agents":1,"findings":2,"per_agent":[2]}' && tf.agents.length === 2)
+    const noSub = readTranscriptFile(path.join(rd, 'transcript.jsonl'), path.join(tmp, 'nope'), Date.parse(T(0)))
+    t('transcript: no subagents folder is no reviewers, not a crash', noSub.review.agents === 0 && noSub.review.findings === 0)
+    fs.writeFileSync(path.join(rd, 'run.json'), JSON.stringify({ task: 't3-skip', run: 1, started: T(0), seconds: 1500, check: { pass: true, checks: [{ name: 'x', ok: true }] } }))
+    fs.mkdirSync(path.join(tmp, 'res', 't2-copy', 'run-1'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'res', 't2-copy', 'run-1', 'run.json'), '{"seconds":20}')
+    const bf = backfill(path.join(tmp, 'res'))
+    const after = JSON.parse(fs.readFileSync(path.join(rd, 'run.json'), 'utf8'))
+    t('backfill: adds idle, work and review, keeps the check, skips a run with no transcript', bf.length === 1 && after.idle_seconds === 1200 && after.work_seconds === 300 && after.review.findings === 2 && after.check.pass === true)
     if (useSandbox()) {
       // the real sandbox, not its text: each probe is a shell command inside it
       const run = path.join(tmp, 'run'); fs.mkdirSync(run)
@@ -473,6 +586,15 @@ function selfTest() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2)
+  // a typo or --help must never start a real run: every run spends the user's plan
+  const flags = ['--backfill', '--label', '--model', '--out', '--pstack', '--ref', '--runs', '--src', '--tasks', '--dry', '--keep', '--no-sandbox', '--self-test']
+  const bad = a.filter(x => x.startsWith('-') && !flags.includes(x))
+  if (bad.length) { console.error(`unknown ${bad.join(' ')}. flags: ${flags.join(' ')}. see bench/README.md`); process.exit(2) }
   if (a.includes('--self-test')) selfTest()
+  else if (a.includes('--backfill')) {
+    const dir = arg(a, '--backfill')
+    if (!dir) { console.error('usage: node bench/run.mjs --backfill <results-dir>'); process.exit(2) }
+    for (const b of backfill(path.resolve(dir))) console.log(`${path.relative(process.cwd(), b.file)}: ${b.seconds}s, idle ${b.idle ?? 'n/a'}s, ${b.review ? `${b.review.agents} reviewers, ${b.review.findings} findings` : 'no review'}`)
+  }
   else main(a).catch(e => { console.error(e.stack || e); process.exit(1) })
 }

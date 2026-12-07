@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname, resolve, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import net from 'node:net';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -173,12 +173,14 @@ function startCommand(work) {
 
 // starts the app on a free port with DATA pointing at dataFile, waits until it answers.
 // TZ=UTC so an app that leans on the process clock zone instead of settings.timezone is caught.
-export async function startServer(work, dataFile, { timeoutMs = 20000, probe = '/api/next' } = {}) {
+// clockAt: an iso time the app's clock starts from (fake-clock.mjs), for dates the real clock never reaches.
+export async function startServer(work, dataFile, { timeoutMs = 20000, probe = '/api/next', clockAt = null } = {}) {
   const port = await freePort();
   const [cmd, args] = startCommand(work);
+  const clock = clockAt ? { NODE_OPTIONS: `--import=${pathToFileURL(join(here, 'fake-clock.mjs')).href}`, BENCH_CLOCK_AT: clockAt } : {};
   const child = spawn(cmd, args, {
     cwd: work,
-    env: cleanEnv({ PORT: String(port), DATA: dataFile, TZ: 'UTC' }),
+    env: cleanEnv({ PORT: String(port), DATA: dataFile, TZ: 'UTC', ...clock }),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -351,6 +353,30 @@ export async function openPage(url, width = 1280, height = 800) {
   try { await page.waitForLoadState('networkidle', { timeout: 5000 }); } catch {}
   await page.waitForTimeout(300);
   return { page, context };
+}
+
+// the first visible button whose text matches re, clicked with any confirm() accepted. true when one was found.
+// taps: 2 taps it twice 150 ms apart, the way a thumb double taps, whether or not the button is still enabled
+export async function clickButton(url, re, { taps = 1 } = {}) {
+  const { page, context } = await openPage(url);
+  try {
+    page.on('dialog', (d) => d.accept().catch(() => {}));
+    const all = page.locator('button, input[type=button], input[type=submit], [role=button]');
+    const n = await all.count();
+    for (let i = 0; i < n; i++) {
+      const el = all.nth(i);
+      if (!(await el.isVisible())) continue;
+      const text = ((await el.innerText().catch(() => '')) || (await el.getAttribute('value')) || (await el.getAttribute('aria-label')) || '').trim();
+      if (!re.test(text)) continue;
+      await el.click({ timeout: 5000 });
+      for (let t = 1; t < taps; t++) { await page.waitForTimeout(150); await el.click({ timeout: 1000, force: true }).catch(() => {}); }
+      await page.waitForTimeout(1500);
+      return true;
+    }
+    return false;
+  } finally {
+    await context.close();
+  }
 }
 
 // the visible text of every button and button-like control on the rendered page
