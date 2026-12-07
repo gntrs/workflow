@@ -10,7 +10,7 @@ one door for every task. `~/.claude/RULES.md` wins over anything pstack says. th
 ## 0. before anything
 
 1. load `playbook`. front end work also loads `design`. anything a person reads loads `write`.
-2. `git remote -v` and the repo's gitignored `.claude/CLAUDE.md`. none: `/initiate` step 1 before any note, offer the rest in the recap, never before the work. a note and the code disagree: the code wins. before saying a bug is live or fixed, read the code on main.
+2. `git remote -v` and the repo's gitignored `.claude/CLAUDE.md`. none: `/initiate` step 1 before any note, offer the rest in the recap, never before the work.
 3. extra steps in `~/.claude/RULES.local.md` or the repo's `.claude/CLAUDE.md`: run each at its point.
 4. read the repo tbd (the brain's `~/vault/projects/<repo>/<repo>-tbd.md`, else `.claude/tbd.md`). an open `## cooking` entry is the task.
 5. the cap, whenever a subagent or worktree is on the table ([commands](references/lanes.md#the-cap)). it counts every subagent in flight, is 4 at 16 gb ram and up, and only goes down: under 16 gb, 2. 8 gb or less, 1. a local docker vm running, one off. a ram watcher alert or free memory near zero, 0. other sessions already building count against it. under 8 gb free disk: no new worktree, list the stale ones and ask which go.
@@ -70,14 +70,14 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 
 1. **the plan,** one cold read. deep lane: before any builder starts.
 2. **each lane, the moment it lands:** its diff against its brief, its tests, its slice of the finish line, while the others run. findings go back to that builder.
-3. **the whole, before the user looks.** fix or argue each finding, builders in parallel. never apply one blind.
+3. **the whole, before the user looks,** in the background: write the hand tests and notes while it runs, then fix or argue each finding. never apply one blind ([why](references/lanes.md#the-review-points-why)).
 
 ## 4. lanes in flight
 
 - **deep:** `/deep`. the main thread coordinates and does not build.
 - **a new separate ask mid build** gets its own lane at once: its own branch or worktree, its own builder inside the cap, its own `/ship`.
-- **never sit waiting on the user.** a blocking question parks under `## the user, now` with your default, the work moves on, the questions go out together. what to decide or leave open: `playbook` `references/briefs.md`.
-- **the user owns taste, the agent owns execution.** a taste call with the user there: two or three variations, your pick first.
+- **never sit waiting on the user.** a blocking question parks under `## the user, now` with your default, the work moves on, the questions go out together. no wakeup timer on your own subagent. what to decide or leave open: `playbook` `references/briefs.md`.
+- **the user owns taste, the agent owns execution.** a taste call: two or three variations, your pick first.
 - **the whiteboard,** when `## how you decide` in `RULES.local.md` says `whiteboard: yes`: what would reach the user anyway (taste, direction, a product choice with options) and every inspiration they name goes on a board per `design` `references/whiteboard.md`. send the link, build everything that does not hang on it. without it: options in chat.
 - **one worktree or branch per session,** claimed in `## cooking`. another session holds this tree: start your own worktree, say so.
 
@@ -88,7 +88,7 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 
 ## 6. keep state through a compact
 
-one `## cooking` entry atop the tbd: the task in the user's words, lane, the claim (session, branch, folder), done, next. update it each step, read it first after /compact or /clear.
+one `## cooking` entry atop the tbd: the task in the user's words, lane, the claim (session, branch, folder), done, next. update it each step, read it first after a compact.
 
 ## 7. the ending, every lane
 
@@ -97,7 +97,7 @@ one `## cooking` entry atop the tbd: the task in the user's words, lane, the cla
 3. **hand test plan.** numbered: what to click or run, what to see, what means broken. check which app owns a localhost port before naming it.
 4. **size sweep and brand check** if front end: `probe-test.mjs` at every target size, 1920 and 2560 included, `brand-check.mjs` when there is a `brand.md` ([details](references/lanes.md#the-ending)).
 5. **notes.** log entry newest first, tbd updated, `## cooking` closed, traps into `.claude/CLAUDE.md`. the brain if installed, else `.claude/`.
-6. **/ship.** first line: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`. it ends with the numbered chain a yes would run. print it and stop.
+6. **/ship.** first line: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`. every parked question again, then the numbered chain a yes would run. print it and stop.
 7. **on the user's yes:** `/ship` runs exactly that chain, once, and stops at the first failure or the first step not in it.
 
 never commit, push, open a pr, merge or deploy without the user's yes that specific time. never arm auto merge, never merge on red checks, never force.

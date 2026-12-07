@@ -44,6 +44,10 @@ numbered steps. required, not conditional on the suite failing. for each: what t
 
 name it plainly. anything read but not run, inferred but not measured, or untestable from here (login walls, deploy protection, a missing local service).
 
+## 5b. what is still open for the user
+
+every question parked under `## the user, now` during the work, each with the default that was used. none: say "nothing parked". a question is never only in an earlier message.
+
 ## 6. where this goes
 
 target branch, what deploys from it, and the live url if a push to it is a deploy. say "a push to this branch is live" in those words when true.
