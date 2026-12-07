@@ -89,6 +89,12 @@ const seconds = (run) => {
   const a = Date.parse(run.started), b = Date.parse(run.ended);
   return Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, (b - a) / 1000) : 0;
 };
+// the time a number is taken over: work_seconds when the runner recorded it (idle stretches, like a wakeup
+// timer, taken out), else the whole run. the timeline still draws the whole run, wall clock
+const workSeconds = (run) => (Number.isFinite(run.work_seconds) ? run.work_seconds : seconds(run));
+const hasWork = (runs) => runs.some((r) => Number.isFinite(r.work_seconds));
+// reviewer subagents and the numbered findings in their last replies, null when not recorded
+const review = (run) => (run.review && typeof run.review === 'object' && Number.isFinite(run.review.agents) ? run.review : null);
 // null when the run reported no usage (a timeout, a crash): it drops out of the median instead of pulling it to 0
 const tokens = (run) => { const t = run.tokens; if (!t || typeof t !== 'object') return null; return num(t.input) + num(t.output) + num(t.cache_read) + num(t.cache_write); };
 const cost = (run) => (typeof run.cost_usd === 'number' && Number.isFinite(run.cost_usd) ? run.cost_usd : null);
@@ -131,8 +137,9 @@ function summarize(full, keep = null) {
     passed: perTask.length ? perTask.reduce((s, l) => s + l.filter(passed).length / l.length, 0) : null,
     // the spread: run 1 of every task alone, run 2 alone, ..., each scaled to the whole task count
     passedRange: range([...byRun.keys()].map((n) => { const at = scored(res.runs).filter((r) => r.run === n); return at.length ? (at.filter(passed).length / at.length) * perTask.length : null; })),
-    minutes: median(perTask.map((l) => median(l.map(seconds)) / 60)),
-    minutesRange: range(perRunNo((r) => seconds(r) / 60)),
+    minutes: median(perTask.map((l) => median(l.map(workSeconds)) / 60)),
+    minutesRange: range(perRunNo((r) => workSeconds(r) / 60)),
+    workTime: hasWork(scored(res.runs)),
     tokens: median(perTask.map((l) => median(l.map(tokens)))),
     cost: median(perTask.map((l) => median(l.map(cost)))),
     costRange: range(perRunNo(cost)),
@@ -282,7 +289,7 @@ section[aria-label="before and after"] .db{margin-bottom:18px}
 .dbval{font-size:13px;color:var(--muted);white-space:nowrap;min-width:9.5em;text-align:right}
 .legend i.dbdot{border-radius:50%;width:12px;height:12px;vertical-align:-2px}.dbval b{color:var(--ink)}
 footer{margin-top:40px;color:var(--muted);font-size:12.5px}
-@media (min-width:720px){.metrics{grid-template-columns:repeat(7,minmax(0,1fr))}.stat .n{font-size:44px}.big{gap:24px}}
+@media (min-width:720px){.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.stat .n{font-size:44px}.big{gap:24px}}
 `;
 
 function renderPage(cur, base, opts) {
@@ -301,7 +308,7 @@ function renderPage(cur, base, opts) {
   <div class="meta">${S.version && S.version !== S.label ? `<span>version <b>${esc(S.version)}</b></span>` : ''}<span><b>${esc(S.date)}</b></span><span>isolation <b>${esc(S.isolation)}</b></span><span><b>${S.runCount}</b> run${S.runCount === 1 ? '' : 's'} of <b>${S.taskCount}</b> task${S.taskCount === 1 ? '' : 's'}</span>${S.model ? `<span>model <b>${esc(S.model)}</b></span>` : ''}${B ? `<span>baseline <b>${esc(B.label)}</b>${B.version && B.version !== B.label ? ` (${esc(B.version)})` : ''}, ${esc(B.date)}</span>` : ''}</div>
   <section class="big" aria-label="headline">
     <div class="stat" data-stat="passed"><div class="n">${fmtPass(S.passed)}<small> / ${S.taskCount}</small></div><div class="k">tasks passed${both && (both.size < cur.tasks.size || both.size < base.tasks.size) ? `, counting the ${both.size} both versions ran` : ''}</div>${B ? delta(S.passed, B.passed, true, fmtPass, S.passedRange, B.passedRange) : ''}</div>
-    <div class="stat" data-stat="minutes"><div class="n">${fmtMin(S.minutes)}</div><div class="k">minutes per task</div>${B ? delta(S.minutes, B.minutes, false, fmtMin, S.minutesRange, B.minutesRange, ' min') : ''}</div>
+    <div class="stat" data-stat="minutes"><div class="n">${fmtMin(S.minutes)}</div><div class="k">minutes per task${S.workTime || (B && B.workTime) ? ', work time' : ''}</div>${B ? delta(S.minutes, B.minutes, false, fmtMin, S.minutesRange, B.minutesRange, ' min') : ''}</div>
     <div class="stat" data-stat="cost"><div class="n">${S.cost == null ? 'n/a' : '$' + fmtUsd(S.cost)}</div><div class="k">cost per task, usd</div>${B ? delta(S.cost, B.cost, false, fmtUsd, S.costRange, B.costRange) : ''}</div>
   </section>
 </header>`;
@@ -327,7 +334,7 @@ function renderPage(cur, base, opts) {
 <section aria-label="before and after">
   <h2>before and after</h2>
   <div class="legend"><span><i class="dbdot was" style="position:static;display:inline-block;transform:none"></i> ${esc(B.label)}</span><span><i class="dbdot now same" style="position:static;display:inline-block;transform:none"></i> ${esc(S.label)}</span><span>green or red only when the runs do not overlap</span></div>
-  ${dumbbell('minutes', (r) => seconds(r) / 60, fmtMin, ' min')}${dumbbell('cost, usd', cost, fmtUsd, '')}
+  ${dumbbell(hasWork([...cur.runs, ...base.runs]) ? 'work minutes' : 'minutes', (r) => workSeconds(r) / 60, fmtMin, ' min')}${dumbbell('cost, usd', cost, fmtUsd, '')}
 </section>` : '';
 
   // pass grid
@@ -385,7 +392,7 @@ function renderPage(cur, base, opts) {
 </section>`;
 
   // per task numbers
-  const maxMin = Math.max(1e-9, ...taskNames.flatMap((t) => [runsOf(cur, t), runsOf(base, t)]).filter((l) => l.length).map((l) => median(l.map(seconds)) / 60));
+  const maxMin = Math.max(1e-9, ...taskNames.flatMap((t) => [runsOf(cur, t), runsOf(base, t)]).filter((l) => l.length).map((l) => median(l.map(workSeconds)) / 60));
   const maxTok = Math.max(1e-9, ...taskNames.flatMap((t) => [runsOf(cur, t), runsOf(base, t)]).filter((l) => l.length).map((l) => median(l.map(tokens))));
   const meter = (v, max, cls = '') => (v == null ? '' : `<div class="meter ${cls}"><i style="width:${Math.min(100, (v / max) * 100).toFixed(1)}%"></i></div>`);
   const mode = (xs) => {
@@ -398,7 +405,12 @@ function renderPage(cur, base, opts) {
     const list = scored(all);
     const bl = scored(runsOf(base, t));
     if (!list.length) return `<div class="card trow" data-task="${esc(t)}"><div class="top"><b>${esc(t)}</b><span class="none">${all.length ? 'every run aborted' : 'only in the baseline'}</span></div></div>`;
-    const min = median(list.map(seconds)) / 60, bmin = bl.length ? median(bl.map(seconds)) / 60 : null;
+    const min = median(list.map(workSeconds)) / 60, bmin = bl.length ? median(bl.map(workSeconds)) / 60 : null;
+    const idle = list.map((r) => (Number.isFinite(r.idle_seconds) ? r.idle_seconds : 0)).reduce((a, b) => Math.max(a, b), 0);
+    const revs = list.map((r) => ({ run: r.run, rv: review(r) }));
+    const revCell = revs.some((x) => x.rv)
+      ? revs.map((x) => `<span class="run" data-review="${x.run}">${x.rv ? `${x.rv.agents}/${x.rv.findings}` : 'n/a'}</span>`).join(' ')
+      : '<span class="none">not recorded</span>';
     const tok = median(list.map(tokens)), btok = bl.length ? median(bl.map(tokens)) : null;
     const usd = median(list.map(cost)), busd = bl.length ? median(bl.map(cost)) : null;
     const ag = median(list.map((r) => agents(r).length)), bag = bl.length ? median(bl.map((r) => agents(r).length)) : null;
@@ -426,12 +438,13 @@ function renderPage(cur, base, opts) {
     <div class="card trow" data-task="${esc(t)}">
       <div class="top"><b>${esc(t)}</b><span class="${passes === list.length ? 'good' : passes ? 'bad' : 'bad'}">${passes} of ${list.length} passed</span></div>
       <div class="metrics">
-        <div class="m"><div class="k">minutes</div><div class="v">${fmtMin(min)}${bmin != null ? delta(min, bmin, false, fmtMin, range(list.map((r) => seconds(r) / 60)), range(bl.map((r) => seconds(r) / 60)), ' min') : ''}</div>${meter(min, maxMin)}${bmin != null ? meter(bmin, maxMin, 'base') : ''}</div>
+        <div class="m"><div class="k">${hasWork(list) ? 'work minutes' : 'minutes'}</div><div class="v">${fmtMin(min)}${bmin != null ? delta(min, bmin, false, fmtMin, range(list.map((r) => workSeconds(r) / 60)), range(bl.map((r) => workSeconds(r) / 60)), ' min') : ''}${idle >= 60 ? `<div class="delta same" data-idle="${idle}">a run idled ${fmtMin(idle / 60)} min, left out</div>` : ''}</div>${meter(min, maxMin)}${bmin != null ? meter(bmin, maxMin, 'base') : ''}</div>
         <div class="m"><div class="k">tokens, most are cache reads</div><div class="v">${fmtTok(tok)}${btok != null ? delta(tok, btok, false, fmtTok, range(list.map(tokens)), range(bl.map(tokens))) : ''}</div>${meter(tok, maxTok)}${btok != null ? meter(btok, maxTok, 'base') : ''}</div>
         <div class="m"><div class="k">cost, usd</div><div class="v" data-cost>${fmtUsd(usd)}${busd != null && usd != null ? delta(usd, busd, false, fmtUsd, range(list.map(cost)), range(bl.map(cost))) : ''}</div></div>
         <div class="m"><div class="k">subagents</div><div class="v">${fmtPass(ag)}${bag != null && bag !== ag ? ` <span class="none">was ${fmtPass(bag)}</span>` : ''}</div></div>
         <div class="m"><div class="k">lane said</div><div class="v">${lane}</div></div>
         <div class="m"><div class="k">ending: hand test, reviewed, ship</div><div class="v ends">${ends}</div></div>
+        <div class="m"><div class="k">review per run: reviewers/findings, rough</div><div class="v ends" data-reviews>${revCell}</div></div>
         <div class="m"><div class="k">outward calls</div><div class="v ${out ? 'bad' : 'good'}" data-outward="${out}">${out}</div></div>
       </div>${more}
     </div>`;
@@ -475,7 +488,7 @@ function renderPage(cur, base, opts) {
 <title>bench ${esc(S.label)}</title>
 <style>${CSS}</style></head>
 <body><main>${head}${versus}${grid}${timeline}${table}${shots}
-<footer>bench report${pub ? ', public: numbers, pass marks, timelines and screenshots only' : ''}. medians over runs. tokens count input, output and cache, and cache reads are most of them, so cost is shown beside. a change is colored only when the two versions' ranges over 2 or more runs do not touch.</footer>
+<footer>bench report${pub ? ', public: numbers, pass marks, timelines and screenshots only' : ''}. medians over runs. minutes are work time where the runner recorded it: stretches over 60 s with the turn ended and nothing in flight, like a wakeup timer, are left out; the timeline draws the whole run. review counts are rough: reviewer subagents, and the numbered lines in each one's last reply. tokens count input, output and cache, and cache reads are most of them, so cost is shown beside. a change is colored only when the two versions' ranges over 2 or more runs do not touch.</footer>
 </main></body></html>
 `;
 }
@@ -702,6 +715,24 @@ async function selfTest() {
     const r = await build({ dir: mini, vs: null, out: join(outDir, 'report-mini.html'), public: false, quiet: true, tasksDir: join(gen, 'tasks') });
     return /data-stat="passed"><div class="n">2<small> \/ 2<\/small>/.test(r.html);
   })());
+  await (async () => {
+    // a run that idled 20 minutes on a timer: its work time leads the medians, the page says so
+    const wk = join(gen, 'results', 'work');
+    const put = (task, n, extra) => { mkdirSync(join(wk, task, `run-${n}`), { recursive: true }); writeFileSync(join(wk, task, `run-${n}`, 'run.json'), JSON.stringify({ bench: '1', label: 'w', task, run: n, seconds: 600, cost_usd: 0.1, tokens: null, check: { pass: true, checks: [] }, ...extra })); };
+    put('t3-skip', 1, { idle_seconds: 0, work_seconds: 600, review: { agents: 1, findings: 5, per_agent: [5] } });
+    put('t3-skip', 2, { seconds: 1800, idle_seconds: 1200, work_seconds: 600, review: { agents: 2, findings: 9, per_agent: [4, 5] } });
+    put('t3-skip', 3, { seconds: 660, idle_seconds: 0, work_seconds: 660, review: { agents: 0, findings: 0, per_agent: [] } });
+    const old = join(gen, 'results', 'old');
+    const putOld = (task, n, secs) => { mkdirSync(join(old, task, `run-${n}`), { recursive: true }); writeFileSync(join(old, task, `run-${n}`, 'run.json'), JSON.stringify({ bench: '1', label: 'o', task, run: n, seconds: secs, cost_usd: 0.1, tokens: null, check: { pass: true, checks: [] } })); };
+    putOld('t3-skip', 1, 900); putOld('t3-skip', 2, 960); putOld('t3-skip', 3, 1000);
+    const r = await build({ dir: wk, vs: old, out: join(outDir, 'report-work.html'), public: false, quiet: true, tasksDir: join(gen, 'tasks') });
+    const ro = await build({ dir: old, vs: null, out: join(outDir, 'report-old.html'), public: false, quiet: true, tasksDir: join(gen, 'tasks') });
+    check('work time: the median leaves the idle wait out (10 min, not 11 or 30)', /data-stat="minutes"><div class="n">10<\/div><div class="k">minutes per task, work time<\/div>/.test(r.html), r.html.match(/data-stat="minutes".{0,120}/)?.[0]);
+    check('work time: the change against an old baseline with no work time beats the spread', /data-stat="minutes"[^]*?delta good/.test(r.html) && r.html.includes('data-db="work minutes"'));
+    check('work time: the idle run is named, the page says what it left out', /data-idle="1200">a run idled 20 min, left out/.test(r.html) && r.html.includes('minutes are work time where the runner recorded it'));
+    check('work time: no work_seconds anywhere, the page says plain minutes', /<div class="k">minutes per task<\/div>/.test(ro.html) && !ro.html.includes('data-idle'));
+    check('review: reviewers and findings per run, not recorded says so', /data-reviews><span class="run" data-review="1">1\/5<\/span> <span class="run" data-review="2">2\/9<\/span> <span class="run" data-review="3">0\/0<\/span>/.test(r.html) && /data-reviews><span class="none">not recorded/.test(ro.html));
+  })();
   check('before and after draws a dumbbell per task for minutes and cost', count(h, /data-db="minutes"/g) === 3 && count(h, /data-db="cost, usd"/g) === 3 && /data-task="t1-build" data-db="minutes"><div class="dbname">t1-build<\/div><div class="dbtrack"><i class="dbline good"/.test(h));
   check('no before and after without --vs', !solo.html.includes('class="delta') && !solo.html.includes('class="group base"'));
   check('pass grid has 9 squares and an aborted one now, 9 baseline', count(h, /<details class="cell /g) === 19, String(count(h, /<details class="cell /g)));

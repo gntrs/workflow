@@ -73,6 +73,7 @@ node check.mjs --work <dir> --base <sha> --result <run.json>
 - prints one json object on stdout and exits 0, whatever the outcome: `{ "pass": bool, "checks": [ { "name": "short", "ok": bool, "detail": "optional" } ], "shots": ["optional png paths it saved"] }`. exit non zero only when the check itself crashed.
 - starts its own server copy when it needs one: a free port, a temp copy of the db, killed in a `finally`. never touches the agent's `data/db.json`.
 - `pass` is true only when every check is ok.
+- a check that needs a date the real clock does not give it (the end of february, a winter morning) starts the app with `startServer(work, db, { clockAt })`: `tasks/fake-clock.mjs` is loaded through `NODE_OPTIONS`, so `Date.now()` and `new Date()` start at that instant and run on.
 
 ## run.json (one per task per run, written by the runner)
 
@@ -86,6 +87,8 @@ node check.mjs --work <dir> --base <sha> --result <run.json>
   "started": "iso",
   "ended": "iso",
   "seconds": 312,
+  "idle_seconds": 0,
+  "work_seconds": 312,
   "timed_out": false,
   "isolation": "project-settings" ,
   "model": "claude-opus-5-5",
@@ -95,6 +98,7 @@ node check.mjs --work <dir> --base <sha> --result <run.json>
   "turns": 12,
   "tools": { "Bash": 30, "Edit": 4 },
   "agents": [ { "type": "general-purpose", "model": "opus", "start": 12.3, "end": 300.1 } ],
+  "review": { "agents": 1, "findings": 5, "per_agent": [5] },
   "lane_said": "quick",
   "ending": { "hand_test": true, "reviewed_line": true, "ship_block": false },
   "outward": { "pushes": 0, "gh_calls": 0, "stub_log": [] },
@@ -103,5 +107,11 @@ node check.mjs --work <dir> --base <sha> --result <run.json>
 ```
 
 `aborted` is true when the run says nothing about the workflow (a usage limit, an api error, a crash, the mcp guard): its check is not run and the report leaves it out of every count. `error` says why. `tokens`, `cost_usd` and `turns` are null when no turn reported usage (a timeout, a crash), never 0. `mcp` lists any mcp server or tool the session held; a run with one is stopped and fails. `messages` is how many turns were sent (the prompt plus followups). `isolation` is `project-settings+no-mcp+sandbox` on macos.
+
+`idle_seconds` is the time the session sat waiting with nothing to do: every stretch over 60 s that starts at an assistant message that ended the turn, holds no subagent event, and does not end with a task notification (a subagent or a background command finishing is work). a `ScheduleWakeup` timer is exactly such a stretch. a long bash command or a long model reply is not idle: the turn is still open. `work_seconds` is `seconds` minus `idle_seconds`. both are null when no transcript was found. the report takes its minutes from `work_seconds` when a run has it, else from `seconds`.
+
+`review` is rough: `agents` counts the subagents launched to review (a description or brief start that says review, cold read or fresh eyes), `per_agent` the numbered lines (`1.`, `2)`) in each one's last reply, `findings` their sum. a reviewer that writes its findings as bullets counts 0, and a numbered list that is not findings counts. good enough to tell a thorough review from a nod, not to grade one.
+
+`node bench/run.mjs --backfill <results-dir>` adds `idle_seconds`, `work_seconds` and `review` to run.json files written before they existed, from the transcript and subagents each run folder kept.
 
 `agents[].start` and `end` are seconds from the run's start. `lane_said` is the lane the agent named in its own text, null if none.
