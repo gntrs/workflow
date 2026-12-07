@@ -33,7 +33,7 @@ markdown skills, one rules file, two installers, eight scripts (the size probe, 
 - after changing `tools/record.mjs`, run `node tools/record.mjs --self-test` and show every line passes. it needs playwright like the probe runner, and ffmpeg for the mp4 lines (without it, those check the webm fallback).
 - after changing an installer, run `bash scripts/test-install.sh` (and `bash scripts/test-install.sh ps1` where `pwsh` exists). it installs into throwaway homes: fresh, an upgrade from old commits, with edits, uninstall. a new behavior gets a case there. keep `install.sh` and `install.ps1` doing the same thing.
 - `npm ci && npm test` runs the check, the installer cases and every tool self test. playwright is pinned in `package.json`.
-- a release: bump `VERSION` and `package.json`, add the `CHANGELOG.md` entry, tag `v<version>`.
+- a release: bump `VERSION`, `package.json` and `package-lock.json`, run `bash scripts/make-known-hashes.sh`, add the `CHANGELOG.md` entry, tag `v<version>`.
 - `ln -sf ../../scripts/pre-commit .git/hooks/pre-commit` once per clone, so the check runs before every commit.
 
 ## the rules that hold here too
