@@ -4,7 +4,7 @@ newest first. the installer prints the version it had and the one it wrote.
 
 ## 2.0.0
 
-measured on the bench against 1.3.0, same tasks, 3 runs each side, turn about: a task takes **20% less time** at the median, and the hard hidden checks pass **90% of the time against 50%** (27 of 30 against 15 of 30). the hard checks ran on the saved work of the 1.4.0 race. what this release adds on top (the background review, the parked questions in `/ship`) is not benched yet.
+measured on the bench against 1.3.0, same tasks, 3 runs each side, turn about: a task takes **20% less time** at the median (only t5 beat the spread between runs, the rest overlap), and the hard hidden checks pass **90% of the time against 50%** (27 of 30 against 15 of 30). the hard checks ran on the saved work of the 1.4.0 race, scored before the double tap check changed to two clicks in one tick. what this release adds on top (the background review, the parked questions in `/ship`) is not benched yet.
 
 - **the final review runs in the background.** cook writes the hand tests and notes while the fresh reviewer works, then fixes or argues each finding. the review stays as thorough, the wait goes.
 - **no wakeup timer on its own subagents.** the session hears when one ends. a headless run used to sit 20 minutes on one.
@@ -12,6 +12,15 @@ measured on the bench against 1.3.0, same tasks, 3 runs each side, turn about: a
 - **the bench sees quality.** t3 and t7 get 5 hidden checks hard enough to fail (bad bodies, a malformed id, an impossible date, an `at` with no offset, a double tap). run.json keeps work time apart from idle time and counts the reviewer's findings. `--backfill` adds both to older runs. an unknown flag is refused instead of starting a real run.
 - everything from 1.4.0 below: never wait, lanes that talk, one brief shape, the budget check, a shorter cook, the bench.
 
+### from 1.x
+
+- **same install line, nothing breaks.** run it again: files you did not touch are replaced, files you edited are kept, and `install.sh --status` names them.
+- **`~/.claude/RULES.local.md` is never rewritten.** from before 1.4.0 it has no `## budget` and no `## how you decide`: copy both from `setup/RULES.local.md` if you want them. empty means a 5% floor, ask once, and no whiteboard.
+- **`~/.claude/skills/pstack/models.md` is never rewritten.** from before 1.3.0 it keeps five rows pstack 1.22.0 retired: drop them by hand or run `/setup-pstack`.
+- **the budget check needs one line in your statusline** (SETUP section 3). without it, cook works as before.
+- **go back:** clone the tag you had and run its installer, `git clone --depth 1 --branch v1.4.0 https://github.com/gntrs/workflow /tmp/workflow-old && bash /tmp/workflow-old/install.sh --yes`.
+
+## 1.4.0
 
 ### workflow: never wait, lanes on a contract, briefs, the budget check
 

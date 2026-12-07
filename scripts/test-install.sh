@@ -6,7 +6,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALLER="${1:-sh}"
-OLD_COMMITS="${OLD_COMMITS:-76f27ac e942460}"
+OLD_COMMITS="${OLD_COMMITS:-76f27ac e942460 v1.3.0 v1.4.0}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 pass=0 fail=0
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
