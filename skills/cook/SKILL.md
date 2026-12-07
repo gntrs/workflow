@@ -77,7 +77,7 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 - **deep:** `/deep`. the main thread coordinates and does not build.
 - **a new separate ask mid build** gets its own lane at once: its own branch or worktree, its own builder inside the cap, its own `/ship`.
 - **never sit waiting on the user.** a blocking question parks under `## the user, now` with your default, the work moves on, the questions go out together. no wakeup timer on your own subagent. what to decide or leave open: `playbook` `references/briefs.md`.
-- **the user owns taste, the agent owns execution.** a taste call: two or three variations, your pick first.
+- **the user owns taste, the agent owns execution.** a taste call with the user there: two or three variations, your pick first.
 - **the whiteboard,** when `## how you decide` in `RULES.local.md` says `whiteboard: yes`: what would reach the user anyway (taste, direction, a product choice with options) and every inspiration they name goes on a board per `design` `references/whiteboard.md`. send the link, build everything that does not hang on it. without it: options in chat.
 - **one worktree or branch per session,** claimed in `## cooking`. another session holds this tree: start your own worktree, say so.
 
@@ -88,7 +88,7 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 
 ## 6. keep state through a compact
 
-one `## cooking` entry atop the tbd: the task in the user's words, lane, the claim (session, branch, folder), done, next. update it each step, read it first after a compact.
+one `## cooking` entry atop the tbd: the task in the user's words, lane, the claim (session, branch, folder), done, next. update it each step, read it first after /compact or /clear.
 
 ## 7. the ending, every lane
 

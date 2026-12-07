@@ -42,7 +42,7 @@ its full feature playbook loads poteto-mode (about 1,900 words) and the playbook
 
 - the user never has to say "review it". the outcome reaches them with the `reviewed:` line on top.
 - every reviewer gets the target, the user's words verbatim, the bar, and the line "predict the user's no". never your summary of the ask.
-- the final review runs in the background. a thorough reviewer takes minutes, and the hand tests, the notes and the `/ship` draft do not depend on its findings. waiting on it in the foreground added about 80 seconds a run on the bench's away task in 1.4.0. when it lands, fix or argue each finding, then finish the draft.
+- the final review runs in the background. a thorough reviewer takes minutes, and the hand tests, the notes and the `/ship` draft do not depend on its findings. on the bench's away task in 1.4.0 the main thread sat about 80 seconds a run waiting on it in the foreground, inside the noise between runs, so a likely cost, not a proven one. when it lands, fix or argue each finding, then finish the draft.
 - no wakeup timer as a fallback for your own subagent. the session hears when it ends. a headless run with a 20 minute timer sat idle until it fired, and its last message dropped the parked question.
 - **the plan:** a wrong direction found after the build costs the whole build. minutes here.
 - **each lane as it lands:** a pass frees the slot for the next lane. a pipeline, not a batch.
