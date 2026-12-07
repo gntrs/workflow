@@ -2,7 +2,16 @@
 
 newest first. the installer prints the version it had and the one it wrote.
 
-## 1.4.0
+## 2.0.0
+
+measured on the bench against 1.3.0, same tasks, 3 runs each side, turn about: a task takes **20% less time** at the median, and the hard hidden checks pass **90% of the time against 50%** (27 of 30 against 15 of 30). the hard checks ran on the saved work of the 1.4.0 race. what this release adds on top (the background review, the parked questions in `/ship`) is not benched yet.
+
+- **the final review runs in the background.** cook writes the hand tests and notes while the fresh reviewer works, then fixes or argues each finding. the review stays as thorough, the wait goes.
+- **no wakeup timer on its own subagents.** the session hears when one ends. a headless run used to sit 20 minutes on one.
+- **`/ship` lists every parked question** with the default that was used, so a question never lives only in an earlier message.
+- **the bench sees quality.** t3 and t7 get 5 hidden checks hard enough to fail (bad bodies, a malformed id, an impossible date, an `at` with no offset, a double tap). run.json keeps work time apart from idle time and counts the reviewer's findings. `--backfill` adds both to older runs. an unknown flag is refused instead of starting a real run.
+- everything from 1.4.0 below: never wait, lanes that talk, one brief shape, the budget check, a shorter cook, the bench.
+
 
 ### workflow: never wait, lanes on a contract, briefs, the budget check
 
