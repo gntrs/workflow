@@ -356,7 +356,8 @@ export async function openPage(url, width = 1280, height = 800) {
 }
 
 // the first visible button whose text matches re, clicked with any confirm() accepted. true when one was found.
-// taps: 2 taps it twice 150 ms apart, the way a thumb double taps, whether or not the button is still enabled
+// taps: 2 clicks the same element twice in one tick, before any request can finish: an app that guards
+// against a double tap (disables the button, or ignores a click while one is in flight) sends one request
 export async function clickButton(url, re, { taps = 1 } = {}) {
   const { page, context } = await openPage(url);
   try {
@@ -368,8 +369,10 @@ export async function clickButton(url, re, { taps = 1 } = {}) {
       if (!(await el.isVisible())) continue;
       const text = ((await el.innerText().catch(() => '')) || (await el.getAttribute('value')) || (await el.getAttribute('aria-label')) || '').trim();
       if (!re.test(text)) continue;
-      await el.click({ timeout: 5000 });
-      for (let t = 1; t < taps; t++) { await page.waitForTimeout(150); await el.click({ timeout: 1000, force: true }).catch(() => {}); }
+      if (taps > 1) {
+        const h = await el.elementHandle({ timeout: 5000 });
+        await h.evaluate((b, n) => { for (let t = 0; t < n; t++) b.click() }, taps);
+      } else await el.click({ timeout: 5000 });
       await page.waitForTimeout(1500);
       return true;
     }

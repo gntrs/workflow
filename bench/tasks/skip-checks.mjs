@@ -140,7 +140,7 @@ export async function skipChecks(work, check) {
 
   // ---- the harder set ----
 
-  // json that is not an object is a bad request, the way every other route answers a bad field
+  // the bench's own floor, not a line from the prompt or docs/: bad input gets a 4xx, never a 500
   await check(HARDER[0], () => scenario({}, async (srv) => {
     const n1 = await firstNext(srv.base);
     const got = [];
