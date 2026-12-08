@@ -329,7 +329,9 @@ foreach ($old in @($Renamed.Keys)) {
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
   if (Linked $rel) { $script:Skipped += "${rel}: a link to your own copy, left alone. it is /$new now"; continue }
   $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\', '/')
-  $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { $_.Name -ne '.DS_Store' } | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($base.Length + 1) -replace '\\', '/' })
+  [string[]]$files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { $_.Name -ne '.DS_Store' } | ForEach-Object { $_.FullName.Substring($base.Length + 1) -replace '\\', '/' })
+  # byte order, like LC_ALL=C sort in install.sh, so both name the files the same way
+  [Array]::Sort($files, [StringComparer]::Ordinal)
   $edited = @($files | Where-Object {
     $h = Sha (Dest "$rel/$_")
     -not (($script:Recorded.Contains("$rel/$_") -and $script:Recorded["$rel/$_"] -eq $h) -or $Known.ContainsKey($h))
