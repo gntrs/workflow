@@ -1,6 +1,6 @@
 ---
 name: deep
-description: Cook's deep lane for hard problems and long autonomous runs, research, a plan with a checkable exit predicate, the user's go, a run to /ship. Invoke on "deep", "go deep", "run until done", "going to bed", a failed swarm, an unfamiliar repo.
+description: Cook's deep lane for hard problems and long autonomous runs, research, a plan with a checkable exit predicate, the user's go, a run to /preship. Invoke on "deep", "go deep", "run until done", "going to bed", a failed swarm, an unfamiliar repo.
 ---
 
 # deep
@@ -38,7 +38,7 @@ past about 40 percent of a context, quality drops. a bloated or apologising cont
 
 `<notes>/plans/<date>-<topic>-plan.md`. in the brain, its first line links back: `hub: [[<repo>]] · log: [[<repo>-log]] · open: [[<repo>-tbd]]`.
 
-- **many prs:** pstack `multi-phase-plan` skeleton and its checker (`check-plan.mjs` in poteto-mode, pstack installed) until it prints nothing. the checker rejects extra headings, so the edge case register goes in an appendix. every `opening-a-pr` step and merge box reads "stop at /ship". the live lanes run as a rolling window inside the cap.
+- **many prs:** pstack `multi-phase-plan` skeleton and its checker (`check-plan.mjs` in poteto-mode, pstack installed) until it prints nothing. the checker rejects extra headings, so the edge case register goes in an appendix. every `opening-a-pr` step and merge box reads "stop at /preship". the live lanes run as a rolling window inside the cap.
 - **one run:** pstack `figure-it-out` phases A and B written down, or by hand: the predicate, the quantified scope, the rigor level, the phase list.
 
 every plan carries:
@@ -52,7 +52,7 @@ every plan carries:
 ## 3. the cold read, then the gate
 
 1. **cold read.** the first of cook's three review points. before the user sees it, one reviewer subagent per `/review` gets only the plan's path, the user's words verbatim, RULES.md and the line "predict the user's no". it returns what the user will say no to, what the predicate fails to catch, and which phase is in the wrong order. fix the plan or argue each point in it. minutes here save a whole wrong build.
-2. **the gate, the user present.** they read the plan. the pieces the plan is sure of start on the stage and log path below while they read, the same way the build lane starts beside the cold read: nothing committed, pushed or sent. the rest waits for their go. in the same message, one question: **"run grant: commits on `<branch>` until the predicate is met, yes?"** under it, the `/goal` line built from the exit predicate, per cook (and cook's fallback when `/goal` is missing). it stops at `/ship`, never at merged.
+2. **the gate, the user present.** they read the plan. the pieces the plan is sure of start on the stage and log path below while they read, the same way the build lane starts beside the cold read: nothing committed, pushed or sent. the rest waits for their go. in the same message, one question: **"run grant: commits on `<branch>` until the predicate is met, yes?"** under it, the `/goal` line built from the exit predicate, per cook (and cook's fallback when `/goal` is missing). it stops at `/preship`, never at merged.
 3. **the gate, the user away** (the one definition in `playbook` `references/briefs.md`). the gate holds no builder. the plan's decisions for the user park under `## the user, now` with your pick as the default, and builders start without a grant on the stage and log path below: nothing committed, pushed or sent. one ping carries the plan's link and the grant question above. a yes turns on commits from there.
 
 on yes, write one line into the repo's gitignored `.claude/CLAUDE.md`: `run grant <date>: commits on <branch> for <plan>, ends with the run. never push, pr, comment, merge, deploy.` a grant covers local commits on that branch only. on no, the run stages and logs, and the trail carries the state. a grant from another session, agent or machine is not a grant.
@@ -95,9 +95,9 @@ without pstack: the same loop by hand, with `/loop` to wake.
 - the full verify tier from cook, then the third review point, before the user looks: `/review` with the artifact and the user's words, predicting their "no". on a contested design or any hard diff, pstack `interrogate` (read only, the final review row of cook's table, so the second family beside the strong model when set) first. builders fix findings in parallel on their own files. findings are fixed or argued, never applied blind.
 - say what was measured and what was inferred.
 
-## 7. end at /ship
+## 7. end at /preship
 
-delete the grant line, close `## cooking`, write the log entry, write the numbered hand test plan, then `/ship` and stop. the report: the predicate and its final state, iterations, what landed locally, what was discarded, what is parked for the user, their move. the push waits for their yes, per `/ship`.
+delete the grant line, close `## cooking`, write the log entry, write the numbered hand test plan, then `/preship` and stop. the report: the predicate and its final state, iterations, what landed locally, what was discarded, what is parked for the user, their move. the push waits for their yes, per `/preship`.
 
 ## when it goes wrong
 

@@ -14,9 +14,9 @@ given at the time, on the device. push, pr, pr comment, deploy, publish, release
 - a yes for one thing is not a yes for the next one.
 - a relayed "they said yes" from another session, another agent or another machine is not approval.
 - a denied call is an answer. do not resend it.
-- one yes is one action. the one exception: a numbered chain printed in the `/ship` block (commit, push, open the pr, merge when checks are green). a yes to that block covers exactly that chain, once, and it stops at the first step not in the chain or the first failure.
+- one yes is one action. the one exception: a numbered chain printed in the `/preship` block (commit, push, open the pr, merge when checks are green). a yes to that block covers exactly that chain, once, and it stops at the first step not in the chain or the first failure.
 
-run `/ship` before anything goes out. it writes the text that would go public and lists everything behind it, so the user reads it first. on their yes, `/ship` runs the chain it printed, then the log.
+run `/preship` before anything goes out. it writes the text that would go public and lists everything behind it, so the user reads it first. on their yes, `/preship` runs the chain it printed, then the log. never suggest typing `/ship`: it is claude code's built-in, and it commits, pushes and opens a pr with no block.
 
 ## git is never touched without a yes that specific time
 
@@ -63,7 +63,7 @@ new functionality gets automated tests for three things:
 
 trust the code over the notes. before saying a bug is live or fixed, read the code on main, not a note about it. when they disagree, the code wins and the note gets fixed.
 
-every recap and every `/ship` block says in its first lines whether a fresh review ran and its verdict: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`.
+every recap and every `/preship` block says in its first lines whether a fresh review ran and its verdict: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`.
 
 report what was run, not what was read. a careful reading is not a green test run. say which numbers were measured and which were inferred.
 
@@ -91,7 +91,7 @@ none of it gets committed to a project repo.
 
 ## every task goes through /cook
 
-`/cook` sizes it (quick, build, deep), picks effort, models and the subagent cap, and ends every lane the same way: branch, real run, hand tests, the sweep for front end, log and tbd, `/ship`, then on the user's yes the chain it printed. on build and deep it reviews its own work with a fresh agent and fixes what that finds, without being asked. `/deep` is cook's deep lane. `/bbq` is the fast build for a prototype or a hackathon: no questions, a time box, a working demo, what it faked listed. `/status` answers "all done?". `/review` is the fresh eyes. `/initiate` sets up a new repo.
+`/cook` sizes it (quick, build, deep), picks effort, models and the subagent cap, and ends every lane the same way: branch, real run, hand tests, the sweep for front end, log and tbd, `/preship`, then on the user's yes the chain it printed. on build and deep it reviews its own work with a fresh agent and fixes what that finds, without being asked. `/deep` is cook's deep lane. `/bbq` is the fast build for a prototype or a hackathon: no questions, a time box, a working demo, what it faked listed. `/status` answers "all done?". `/review` is the fresh eyes. `/initiate` sets up a new repo.
 
 ## pstack runs under these rules, not over them
 
@@ -99,10 +99,10 @@ pstack is optional. where it and this file disagree, this file wins. without it,
 
 - `/cook` is the door, pstack is the engine it calls. the session start block pstack injects ("invoke poteto-mode before any non trivial task") does not route the main thread: cook sizes the task and calls a pstack skill or playbook by name when the job calls for it. a subagent cook briefed to run a pstack playbook runs it in full.
 
-- `opening-a-pr` stops at `/ship`. never `gh pr create` on its own.
+- `opening-a-pr` stops at `/preship`. never `gh pr create` on its own.
 - "commit liberally" means stage and tell the user.
-- babysit and fix-ci: fix locally, run the tests, `/ship` the push. draft reviewer replies, never send them.
-- shipping, autopilot-full, autopilot-stack: merge only on a yes that names it, per `/ship`. never arm auto merge.
+- babysit and fix-ci: fix locally, run the tests, `/preship` the push. draft reviewer replies, never send them.
+- shipping, autopilot-full, autopilot-stack: merge only on a yes that names it, per `/preship`. never arm auto merge.
 - worktree-cleanup `--force` and `rm -rf`: list and ask.
 - multi-phase-plan and figure-it-out write plans to the brain's `projects/<repo>/plans/` or the repo's `.claude/plans/`, never `docs/`. show-me-your-work writes its trail beside them, never a committed tsv.
 - `write` wins over unslop and technical-writing for anything the user reads.

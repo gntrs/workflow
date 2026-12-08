@@ -5,6 +5,8 @@
 // registered for that event. every other key in the settings file is left exactly as it was.
 // --remove takes the fragment's hook entries back out (by command) and leaves permissions alone.
 // --check writes nothing and prints "same" or "changed". exit 3: the settings file is not valid json, nothing written.
+//   node merge-settings.mjs <settings.json> --has-hook TEXT
+// exit 0 when a hook command in the settings file contains TEXT, else 1. only hook commands count, never a permission rule.
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -18,6 +20,13 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '--remove') remove = true;
   else if (args[i] === '--set') set = args[++i];
   else paths.push(args[i]);
+}
+if (args[0] && args[1] === '--has-hook') {
+  let s = null;
+  try { s = JSON.parse(readFileSync(args[0], 'utf8')); } catch { process.exit(1); }
+  const hooks = s && typeof s === 'object' && s.hooks && typeof s.hooks === 'object' ? Object.values(s.hooks) : [];
+  const found = hooks.some((l) => Array.isArray(l) && l.some((e) => Array.isArray(e?.hooks) && e.hooks.some((h) => typeof h?.command === 'string' && h.command.includes(args[2] ?? '\0'))));
+  process.exit(found ? 0 : 1);
 }
 const [settingsPath, fragmentPath] = paths;
 if (!settingsPath || !fragmentPath) { console.error('usage: merge-settings.mjs <settings.json> <fragment.json> [--check] [--set KEY=VALUE]'); process.exit(2); }

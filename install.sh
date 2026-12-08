@@ -7,6 +7,7 @@
 #   --with-brain                    also install /brain, /dream and create ~/vault from brain-template/
 #   --with-permissions              also make claude code ask before every push, merge, pr, release and deploy command
 #   --with-hooks                    also add the hook that installs missing node_modules (needs jq)
+#   --with-shadow-check             also add the session start hook that says when a built-in command hides one of your skills (needs node)
 #   --gitignore                     also add the notes files to your global gitignore
 #   an agent (no terminal) gets no prompts: pass every --with-*/--no-* flag you want.
 #   --force                         replace files you edited too (your copy goes to ~/.claude/workflow-backups/)
@@ -20,7 +21,7 @@
 set -euo pipefail
 
 REPO_URL="${WORKFLOW_REPO:-https://github.com/gntrs/workflow.git}"
-YES=0 FORCE=0 DRY=0 MODE=install PSTACK=ask BRAIN=ask GITIGNORE=ask PERMS=ask HOOKS=ask
+YES=0 FORCE=0 DRY=0 MODE=install PSTACK=ask BRAIN=ask GITIGNORE=ask PERMS=ask HOOKS=ask SHADOW=ask
 for a in "$@"; do
   case "$a" in
     --yes|-y) YES=1 ;;
@@ -38,7 +39,9 @@ for a in "$@"; do
     --no-hooks) HOOKS=0 ;;
     --gitignore) GITIGNORE=1 ;;
     --no-gitignore) GITIGNORE=0 ;;
-    -h|--help) sed -n 2,20p "$0"; exit 0 ;;
+    --with-shadow-check) SHADOW=1 ;;
+    --no-shadow-check) SHADOW=0 ;;
+    -h|--help) sed -n 2,21p "$0"; exit 0 ;;
     *) echo "unknown flag: $a"; exit 2 ;;
   esac
 done
@@ -72,7 +75,9 @@ MANIFEST="$CLAUDE_DIR/workflow-manifest"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="$CLAUDE_DIR/workflow-backups/$STAMP"
 VERSION="$(cat "$SRC/VERSION" 2>/dev/null || echo unknown)"
-OURS="bbq brain cook deep design dream initiate palette playbook review ship status wrapped write"
+OURS="bbq brain cook deep design dream initiate palette playbook review preship status wrapped write"
+# skills we renamed, old:new. claude code has a built-in /ship, so a skill named ship never loads
+RENAMED="ship:preship"
 did=() skipped=() moved=()
 NEWMAN="$(mktemp)"; trap 'rm -f "$NEWMAN"' EXIT
 
@@ -169,7 +174,7 @@ groups() { # every "src|rel" the installer keeps up to date and that is installe
   for dir in "$SRC"/skills/*/; do
     name="$(basename "$dir")"; [ -d "$CLAUDE_DIR/skills/$name" ] && pairs_of "${dir%/}" "skills/$name"
   done
-  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do echo "$SRC/tools/$f|tools/$f"; done
+  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs shadow-check.mjs; do echo "$SRC/tools/$f|tools/$f"; done
   if [ -d "$CLAUDE_DIR/skills/pstack" ]; then for f in install.sh README.md; do echo "$SRC/pstack/$f|skills/pstack/$f"; done; fi
   [ -e "$CLAUDE_DIR/hooks/ensure-node-modules.sh" ] && echo "$SRC/setup/hooks/ensure-node-modules.sh|hooks/ensure-node-modules.sh"
   return 0
@@ -203,6 +208,9 @@ if [ "$MODE" = status ]; then
       esac
     done <<< "$(groups)"
   fi
+  for pair in $RENAMED; do
+    [ -d "$CLAUDE_DIR/skills/${pair%%:*}" ] && echo "renamed:   skills/${pair%%:*} is skills/${pair#*:} now. the installer moves the old folder out unless you edited it"
+  done
   echo "$behind files behind the source, $edited edited by you. run the installer to update the ones you did not edit."
   exit 0
 fi
@@ -224,6 +232,13 @@ if [ "$MODE" = uninstall ]; then
       && [ "$(node "$SRC/setup/merge-settings.mjs" "$CLAUDE_DIR/settings.json" "$SRC/setup/hooks.json" --remove --check --set "__HOOK__=$hook" 2>/dev/null)" = changed ]; then
       mkdir -p "$BACKUP"; cp "$CLAUDE_DIR/settings.json" "$BACKUP/settings.json"
       node "$SRC/setup/merge-settings.mjs" "$CLAUDE_DIR/settings.json" "$SRC/setup/hooks.json" --remove --set "__HOOK__=$hook" >/dev/null
+    fi
+    # the same for the shadow check: its tool is gone, so its session start hook goes too
+    tool="$CLAUDE_DIR/tools/shadow-check.mjs"
+    if [ ! -e "$tool" ] && [ -f "$CLAUDE_DIR/settings.json" ] && command -v node >/dev/null 2>&1 \
+      && [ "$(node "$SRC/setup/merge-settings.mjs" "$CLAUDE_DIR/settings.json" "$SRC/setup/shadow-hook.json" --remove --check --set "__TOOL__=$tool" 2>/dev/null)" = changed ]; then
+      mkdir -p "$BACKUP"; [ -f "$BACKUP/settings.json" ] || cp "$CLAUDE_DIR/settings.json" "$BACKUP/settings.json"
+      node "$SRC/setup/merge-settings.mjs" "$CLAUDE_DIR/settings.json" "$SRC/setup/shadow-hook.json" --remove --set "__TOOL__=$tool" >/dev/null
     fi
     for dir in skills tools hooks; do
       [ -d "$CLAUDE_DIR/$dir" ] && find "$CLAUDE_DIR/$dir" -depth -type d -empty -exec rmdir {} \; 2>/dev/null || true
@@ -248,12 +263,13 @@ PSTACK="$(opt "$PSTACK" "install pstack, the plugin cook runs on (recommended)?"
 BRAIN="$(opt "$BRAIN" "install the brain (a notes vault at ~/vault, /brain and /dream)?")"
 PERMS="$(opt "$PERMS" "make claude code ask before every push, merge, pr, release and deploy command (recommended)?")"
 HOOKS="$(opt "$HOOKS" "add the hook that installs missing node_modules before a command needs them?")"
+SHADOW="$(opt "$SHADOW" "add the session start hook that says when a claude code built-in command hides one of your skills (recommended)?")"
 GITIGNORE="$(opt "$GITIGNORE" "add the per repo notes files (.claude/CLAUDE.md, log.md, tbd.md, plans/ ...) to your global gitignore?")"
 
 run mkdir -p "$CLAUDE_DIR/skills" "$CLAUDE_DIR/tools"
 
 # 0. older versions left <name>.bak-<date> copies inside skills/, where they can load as a second skill. move them out
-for n in $OURS; do
+for n in $OURS $(for p in $RENAMED; do echo "${p%%:*}"; done); do
   for old in "$CLAUDE_DIR/skills/$n".bak-*; do
     [ -e "$old" ] || continue
     backup "skills/$(basename "$old")"; moved+=("skills/$(basename "$old") (an old backup)")
@@ -288,8 +304,30 @@ for dir in "$SRC"/skills/*/; do
   install_group "skills/$name" "${dir%/}" "skills/$name"
 done
 
+# 3b. a skill we renamed: the old folder is moved out when every file in it is one we shipped.
+# a file you edited or added keeps the whole folder where it is, named, unless --force or you say yes
+for pair in $RENAMED; do
+  old="${pair%%:*}" new="${pair#*:}" rel="skills/${pair%%:*}"
+  [ -d "$CLAUDE_DIR/$rel" ] || continue
+  if linked "$rel"; then skipped+=("$rel: a link to your own copy, left alone. it is /$new now"); continue; fi
+  files="$(cd "$CLAUDE_DIR/$rel" && find . -type f ! -name .DS_Store | sed 's|^\./||' | LC_ALL=C sort)"
+  edited=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    h="$(sha "$CLAUDE_DIR/$rel/$f")"
+    [ "$h" = "$(recorded "$rel/$f")" ] || known "$h" || edited="$edited $f"
+  done <<< "$files"
+  if [ -n "$edited" ] && ! { [ $FORCE -eq 1 ] || { [ $YES -eq 0 ] && ask "$rel has your edits (${edited# }). it is /$new now. move it to workflow-backups/?"; }; }; then
+    skipped+=("$rel: you edited${edited}. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load: move your edits into skills/$new. --force moves it to workflow-backups/")
+    continue
+  fi
+  while IFS= read -r f; do [ -n "$f" ] && backup "$rel/$f"; done <<< "$files"
+  [ $DRY -eq 1 ] || find "$CLAUDE_DIR/$rel" -depth -type d -empty -exec rmdir {} \; 2>/dev/null || true
+  moved+=("$rel (renamed to skills/$new)")
+done
+
 # 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check
-for t in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do
+for t in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs shadow-check.mjs; do
   install_group "tools/$t" "$SRC/tools/$t" "tools/$t"
 done
 
@@ -319,6 +357,12 @@ if [ "$HOOKS" = 1 ]; then
     [ $DRY -eq 1 ] || chmod +x "$CLAUDE_DIR/hooks/ensure-node-modules.sh" 2>/dev/null || true
     settings_merge "settings.json: the node_modules hook" "$SRC/setup/hooks.json" "__HOOK__=$CLAUDE_DIR/hooks/ensure-node-modules.sh"
   fi
+fi
+
+# 7b. optional: the shadow check at session start. a hook that already calls shadow-check.mjs (yours, by hand) counts as there
+if [ "$SHADOW" = 1 ]; then
+  if [ -f "$CLAUDE_DIR/settings.json" ] && command -v node >/dev/null 2>&1 && node "$SRC/setup/merge-settings.mjs" "$CLAUDE_DIR/settings.json" --has-hook shadow-check.mjs; then :
+  else settings_merge "settings.json: the shadow check at session start" "$SRC/setup/shadow-hook.json" "__TOOL__=$CLAUDE_DIR/tools/shadow-check.mjs"; fi
 fi
 
 # 8. optional: pstack

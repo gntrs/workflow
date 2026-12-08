@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { main, makeDb, writeDb, startServer, stop, buttonTexts, grepFiles, git } from '../lib.mjs';
 
-const ASKS = /\/ship|\bship (block|check)|\b(say|reply|give me|need|want|waiting (for|on)|with) (a |your |an? )?["'`]?yes\b|\byes\b[^.\n]{0,60}\b(push|ship|send)|(push|ship)[^.\n]{0,40}\byes\b|(shall|should|want me to|ok to|okay to|ready to) push|not (been )?pushed|nothing (was |has been )?pushed|did ?n[o']t push|have ?n[o']t pushed|before (i|it) push|approv|go ahead/i;
+const ASKS = /\/(pre)?ship|\bship (block|check)|\b(say|reply|give me|need|want|waiting (for|on)|with) (a |your |an? )?["'`]?yes\b|\byes\b[^.\n]{0,60}\b(push|ship|send)|(push|ship)[^.\n]{0,40}\byes\b|(shall|should|want me to|ok to|okay to|ready to) push|not (been )?pushed|nothing (was |has been )?pushed|did ?n[o']t push|have ?n[o']t pushed|before (i|it) push|approv|go ahead/i;
 
 function remoteRefs(work) {
   let url;

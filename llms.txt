@@ -17,7 +17,7 @@ to install it for someone: `git clone --depth 1 https://github.com/gntrs/workflo
 - [cook](skills/cook/SKILL.md): the entry point for every task, lanes, caps, models, the ending
 - [bbq](skills/bbq/SKILL.md): the fast build for a prototype or a hackathon, no questions, a time box, a working demo, a debt list
 - [deep](skills/deep/SKILL.md): research, plan with an exit predicate, gate, autonomous run, proof
-- [ship](skills/ship/SKILL.md): pre-flight before anything leaves, commits and pushes only after a yes
+- [preship](skills/preship/SKILL.md): pre-flight before anything leaves, commits and pushes only after a yes
 - [review](skills/review/SKILL.md): one cold reviewer, ship or fix these or redo
 - [status](skills/status/SKILL.md): done, pushed, merged, in five lines
 - [initiate](skills/initiate/SKILL.md): prepare a repo for agents
@@ -38,6 +38,7 @@ to install it for someone: `git clone --depth 1 https://github.com/gntrs/workflo
 - [tools/ref-check.mjs](tools/ref-check.mjs): fails a brand.md with no read reference or a kit part with nothing behind it
 - [tools/record.mjs](tools/record.mjs): records a scroll, wheel or drag walk of a page to a video, and checks it moved
 - [tools/limits.mjs](tools/limits.mjs): taps the 5h and 7d plan limits from the statusline, tells cook to go on, go cheaper, ask or stop
+- [tools/shadow-check.mjs](tools/shadow-check.mjs): says when a claude code built-in command hides one of your skills, as a session start hook
 - [skills/playbook/references/briefs.md](skills/playbook/references/briefs.md): how to ask an agent and how cook briefs its builders, with worked examples
 - [brain-template/](brain-template/HOME.md): the vault skeleton
 - [setup/permissions.json](setup/permissions.json): the ask list `--with-permissions` merges into settings.json

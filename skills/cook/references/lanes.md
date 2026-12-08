@@ -42,7 +42,7 @@ its full feature playbook loads poteto-mode (about 1,900 words) and the playbook
 
 - the user never has to say "review it". the outcome reaches them with the `reviewed:` line on top.
 - every reviewer gets the target, the user's words verbatim, the bar, and the line "predict the user's no". never your summary of the ask.
-- the final review runs in the background. a thorough reviewer takes minutes, and the hand tests, the notes and the `/ship` draft do not depend on its findings. on the bench's away task in 1.4.0 the main thread sat about 80 seconds a run waiting on it in the foreground, inside the noise between runs, so a likely cost, not a proven one. when it lands, fix or argue each finding, then finish the draft.
+- the final review runs in the background. a thorough reviewer takes minutes, and the hand tests, the notes and the `/preship` draft do not depend on its findings. on the bench's away task in 1.4.0 the main thread sat about 80 seconds a run waiting on it in the foreground, inside the noise between runs, so a likely cost, not a proven one. when it lands, fix or argue each finding, then finish the draft.
 - no wakeup timer as a fallback for your own subagent. the session hears when it ends. a headless run with a 20 minute timer sat idle until it fired, and its last message dropped the parked question.
 - **the plan:** a wrong direction found after the build costs the whole build. minutes here.
 - **each lane as it lands:** a pass frees the slot for the next lane. a pipeline, not a batch.
@@ -50,7 +50,7 @@ its full feature playbook loads poteto-mode (about 1,900 words) and the playbook
 
 ## the ending
 
-- **a video.** a scroll story or a wheel or drag scene that goes out with the work (a pr, a launch post): `node ~/.claude/tools/record.mjs <url>` (`--shot` for a drag), frames pulled and looked at, the path in the /ship block.
+- **a video.** a scroll story or a wheel or drag scene that goes out with the work (a pr, a launch post): `node ~/.claude/tools/record.mjs <url>` (`--shot` for a drag), frames pulled and looked at, the path in the /preship block.
 - **the hand test port.** `lsof -iTCP:<port> -sTCP:LISTEN` before naming a localhost port.
 - **the sweep.** `node ~/.claude/tools/probe-test.mjs <url> [paths]` at every target size, 1920 and 2560 wide included. it reports overflow, targets under 44 px, stranded controls and `off-center`.
 - **the brand check.** `node ~/.claude/tools/brand-check.mjs <brand.md>` on the changed files when the project has a `brand.md`: at the root, in `.claude/`, or in the brain at `~/vault/projects/<repo>/brand.md`.
@@ -61,7 +61,7 @@ its full feature playbook loads poteto-mode (about 1,900 words) and the playbook
 
 | they say | do |
 |---|---|
-| "push it", "ship it", "merge it" | `/ship`, then wait for the yes |
+| "push it", "ship it", "merge it" | `/preship`, then wait for the yes |
 | "all done?", "pushed?", "merged?" | `/status` |
 | sql or a command for them to run | one paste, in a file, per `playbook` (`references/debugging.md`, "a command for the user to run") |
 | "open the sql again" | reopen the newest file in that folder |

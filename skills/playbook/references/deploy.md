@@ -14,7 +14,7 @@ a yes once is not a yes next time, auto mode included. write the files, run the 
 
 ## nothing leaves without the user's say-so
 
-prepare it fully, show the exact file list and what was excluded, wait. `/ship` does this.
+prepare it fully, show the exact file list and what was excluded, wait. `/preship` does this.
 
 **before anything goes to a client or a public repo, strip:**
 - the user's own notes and time logs
@@ -66,7 +66,7 @@ a CHANGELOG entry is not a substitute: the changelog is read by people already i
 4. **"what got more expensive."** any regression with both numbers and why the trade is right. never omit one.
 5. **"what we still do not have."** a release note that only lists wins is an advertisement. this section is why the rest gets believed.
 
-check for skipped releases first: `gh release list` against `git tag -l`. when there is a gap, span the table across it and say so. publishing a release is public: draft it to the scratchpad, show the user, `/ship`, wait for go.
+check for skipped releases first: `gh release list` against `git tag -l`. when there is a gap, span the table across it and say so. publishing a release is public: draft it to the scratchpad, show the user, `/preship`, wait for go.
 
 ## verify the deploy
 

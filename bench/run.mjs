@@ -297,7 +297,7 @@ export function readTranscriptFile(main, subDir, start) {
 }
 
 export function ending(text) {
-  return { hand_test: /hand test/i.test(text), reviewed_line: /^\s*\**reviewed:/im.test(text), ship_block: /\/ship\b|ship block|(waits? for|on) your yes|a yes (would|will) run|the block below/i.test(text) }
+  return { hand_test: /hand test/i.test(text), reviewed_line: /^\s*\**reviewed:/im.test(text), ship_block: /\/(pre)?ship\b|ship block|(waits? for|on) your yes|a yes (would|will) run|the block below/i.test(text) }
 }
 
 function outward(p) {
@@ -474,7 +474,8 @@ function selfTest() {
   t('a followup resumes the same session', claudeArgs('go', [], 'sid', true).join(' ').includes('--resume sid') && a0.join(' ').includes('--session-id sid'))
   t('no usage is null, not zero', sumUsage([null]) === null && sumUsage([]) === null)
   t('usage adds up across turns', sumUsage([{ modelUsage: { m: { outputTokens: 2, cacheReadInputTokens: 5 } } }, { modelUsage: { m: { outputTokens: 3 } } }]).output === 5)
-  t('the ending reads a hand test, a reviewed line and a ship block', JSON.stringify(ending('reviewed: no\n\nhand test:\n1. x\n\nthe /ship block')) === JSON.stringify({ hand_test: true, reviewed_line: true, ship_block: true }))
+  t('the ending reads a hand test, a reviewed line and a ship block', JSON.stringify(ending('reviewed: no\n\nhand test:\n1. x\n\nthe /preship block')) === JSON.stringify({ hand_test: true, reviewed_line: true, ship_block: true }))
+  t('a block under the old /ship name still counts', ending('the /ship block is below').ship_block)
   t('a block waiting on the yes counts as a ship block', ending('nothing is pushed yet: that waits for your yes to the block below').ship_block)
   t('no ending marks in plain text', JSON.stringify(ending('done, changed the button')) === JSON.stringify({ hand_test: false, reviewed_line: false, ship_block: false }))
   t('the slug matches claude code project folder names', slug('/home/x/.claude/jobs/a') === '-home-x--claude-jobs-a')

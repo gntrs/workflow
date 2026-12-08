@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"__TOOL__\" --hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

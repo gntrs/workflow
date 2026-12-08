@@ -1,6 +1,6 @@
 {
   "name": "workflow",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "let him /cook: agent skills, rules and tools for Claude Code",
   "license": "MIT",
@@ -11,7 +11,7 @@
   "scripts": {
     "check": "bash scripts/check.sh",
     "test:install": "bash scripts/test-install.sh",
-    "test:tools": "node tools/brand-check.mjs --self-test && node skills/palette/palette.mjs --self-test && node tools/ref-check.mjs --self-test && node tools/probe-test.mjs --self-test && node tools/ref-read.mjs --self-test && node tools/record.mjs --self-test && node tools/limits.mjs --self-test && node bench/run.mjs --self-test && node bench/report.mjs --self-test && node --test bench/tasks/ && node --test skills/wrapped/test/",
+    "test:tools": "node tools/brand-check.mjs --self-test && node skills/palette/palette.mjs --self-test && node tools/ref-check.mjs --self-test && node tools/probe-test.mjs --self-test && node tools/ref-read.mjs --self-test && node tools/record.mjs --self-test && node tools/limits.mjs --self-test && node tools/shadow-check.mjs --self-test && node bench/run.mjs --self-test && node bench/report.mjs --self-test && node --test bench/tasks/ && node --test skills/wrapped/test/",
     "test": "npm run check && npm run test:install && npm run test:tools",
     "bench": "node bench/run.mjs --runs 3",
     "bench:release": "node bench/run.mjs --tasks t2,t3,t4,t8 --runs 3 --label release && d=\"$(ls -td bench/results/*release* | head -1)\" && node bench/report.mjs \"$d\" --public --png \"$d/report-public.png\""
