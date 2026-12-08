@@ -1,6 +1,6 @@
 ---
 name: cook
-description: The one entry point for any task, sizes it quick, build or deep, picks models and subagents, ends with hand tests and /ship. Invoke on "cook", "/cook <task>", "do it", "build this", "fix this", "push it", "open it locally", "give me the sql".
+description: The one entry point for any task, sizes it quick, build or deep, picks models and subagents, ends with hand tests and /preship. Invoke on "cook", "/cook <task>", "do it", "build this", "fix this", "push it", "open it locally", "give me the sql".
 ---
 
 # cook
@@ -11,7 +11,7 @@ one door for every task. `~/.claude/RULES.md` wins over anything pstack says. th
 
 1. load `playbook`. front end work also loads `design`. anything a person reads loads `write`.
 2. `git remote -v` and the repo's gitignored `.claude/CLAUDE.md`. none: `/initiate` step 1 before any note, offer the rest in the recap, never before the work.
-3. extra steps in `~/.claude/RULES.local.md` or the repo's `.claude/CLAUDE.md`: run each at its point.
+3. extra steps in `~/.claude/RULES.local.md` or the repo's `.claude/CLAUDE.md`: run each at its point. a `before /ship:` line counts as `before /preship:`.
 4. read the repo tbd (the brain's `~/vault/projects/<repo>/<repo>-tbd.md`, else `.claude/tbd.md`). an open `## cooking` entry is the task.
 5. the cap, whenever a subagent or worktree is on the table ([commands](references/lanes.md#the-cap)). it counts every subagent in flight, is 4 at 16 gb ram and up, and only goes down: under 16 gb, 2. 8 gb or less, 1. a local docker vm running, one off. a ram watcher alert or free memory near zero, 0. other sessions already building count against it. under 8 gb free disk: no new worktree, list the stale ones and ask which go.
 6. budget, build and deep only, when `~/.claude/usage/limits.json` exists: `node ~/.claude/tools/limits.mjs --floor <n>` at the start, before a fan out, as each lane lands, on each wake. never per agent call. `<n>` comes from `## budget` in `RULES.local.md`; empty, leave `--floor` out. do the move it prints, whole: it carries the ask, its default and when not to ask. the user away: `playbook` `references/briefs.md`.
@@ -45,10 +45,10 @@ every seat runs the strong model. this table and the cap are the one source of t
 say the lane in one line: `lane: build, strong model high, 1 explorer, 1 reviewer`. on build and deep, the next line is a ready `/goal` for the user to paste if the session stops short, never something to wait for ([more](references/lanes.md#the-goal-line)):
 
 ```
-/goal <repo> <topic>: <the measured finish line>. /ship block printed. stop there.
+/goal <repo> <topic>: <the measured finish line>. /preship block printed. stop there.
 ```
 
-the finish line is numbers the user can check, never "works well", and goes into `## cooking`. it ends at `/ship`, never at a push or merge.
+the finish line is numbers the user can check, never "works well", and goes into `## cooking`. it ends at `/preship`, never at a push or merge.
 
 ## 2. the build lane, fast
 
@@ -58,7 +58,7 @@ the finish line is numbers the user can check, never "works well", and goes into
 4. **effort where it pays.** xhigh and max only on the plan and final review.
 5. **short reports,** under 200 words. longer goes to a file.
 6. **lanes ask each other, never the user,** through the coordinator's asks file, by the loop in `playbook` `references/briefs.md`.
-7. **review as it lands** (section 3). **verify fast between rounds,** the full tier before `/ship` (section 5).
+7. **review as it lands** (section 3). **verify fast between rounds,** the full tier before `/preship` (section 5).
 
 pstack, when installed, only by name for the one tool a job calls for (`tdd`, `architect`, `interrogate`). its full playbooks stay out of this lane and the deep lane's builders ([why](references/lanes.md#pstack-by-name)). before any pstack playbook that pushes, merges, opens a pr or writes a plan, read the overlay in RULES.md.
 
@@ -75,7 +75,7 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 ## 4. lanes in flight
 
 - **deep:** `/deep`. the main thread coordinates and does not build.
-- **a new separate ask mid build** gets its own lane at once: its own branch or worktree, its own builder inside the cap, its own `/ship`.
+- **a new separate ask mid build** gets its own lane at once: its own branch or worktree, its own builder inside the cap, its own `/preship`.
 - **never sit waiting on the user.** a blocking question parks under `## the user, now` with your default, the work moves on, the questions go out together. no wakeup timer on your own subagent. what to decide or leave open: `playbook` `references/briefs.md`.
 - **the user owns taste, the agent owns execution.** a taste call with the user there: two or three variations, your pick first.
 - **the whiteboard,** when `## how you decide` in `RULES.local.md` says `whiteboard: yes`: what would reach the user anyway (taste, direction, a product choice with options) and every inspiration they name goes on a board per `design` `references/whiteboard.md`. send the link, build everything that does not hang on it. without it: options in chat.
@@ -84,7 +84,7 @@ every reviewer is a fresh subagent per `/review`, given the user's words verbati
 ## 5. verify in two tiers
 
 - **fast, under 5 minutes, before every preview or hand off:** the build, the main flow once for real, 3 sizes for ui.
-- **full, before `/ship`:** the whole suite, the full sweep, every browser the project supports. both commands live in `.claude/CLAUDE.md`.
+- **full, before `/preship`:** the whole suite, the full sweep, every browser the project supports. both commands live in `.claude/CLAUDE.md`.
 
 ## 6. keep state through a compact
 
@@ -97,9 +97,9 @@ one `## cooking` entry atop the tbd: the task in the user's words, lane, the cla
 3. **hand test plan.** numbered: what to click or run, what to see, what means broken. check which app owns a localhost port before naming it.
 4. **size sweep and brand check** if front end: `probe-test.mjs` at every target size, 1920 and 2560 included, `brand-check.mjs` when there is a `brand.md` ([details](references/lanes.md#the-ending)).
 5. **notes.** log entry newest first, tbd updated, `## cooking` closed, traps into `.claude/CLAUDE.md`. the brain if installed, else `.claude/`.
-6. **/ship.** first line: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`. every parked question again, then the numbered chain a yes would run. print it and stop.
-7. **on the user's yes:** `/ship` runs exactly that chain, once, and stops at the first failure or the first step not in it.
+6. **/preship.** first line: `reviewed: yes, cold, fix these, all taken` or `reviewed: no`. every parked question again, then the numbered chain a yes would run. print it and stop.
+7. **on the user's yes:** `/preship` runs exactly that chain, once, and stops at the first failure or the first step not in it.
 
 never commit, push, open a pr, merge or deploy without the user's yes that specific time. never arm auto merge, never merge on red checks, never force.
 
-short asks ("push it" is `/ship` then wait, "all done?" is `/status`, the rest): [references/lanes.md](references/lanes.md#short-asks).
+short asks ("push it" is `/preship` then wait, "all done?" is `/status`, the rest): [references/lanes.md](references/lanes.md#short-asks).

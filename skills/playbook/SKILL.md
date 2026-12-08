@@ -26,7 +26,7 @@ read `git remote -v` and the repo's gitignored `.claude/CLAUDE.md` if one exists
 - **/cook is the door.** every task goes through it: size it (quick, build, deep), run the lane, end the same way. long autonomous work is `/deep`. do not build a second entry.
 - **plans are written down before builders run**, with an edge case register and a checkable done line, and get a cold read before any builder starts (`references/swarm.md`). the user reads it too.
 - **you test before the user tests.** build, fix, run it yourself, report. "tested" means measured on a real run. say what was executed and what was only read.
-- **every job ends with a numbered hand test plan**, the size sweep for front end, a log entry, then `/ship`.
+- **every job ends with a numbered hand test plan**, the size sweep for front end, a log entry, then `/preship`.
 - **test on every OS you target.** a cross build proves it compiles, not that it runs.
 - **commits in a long run need a run grant:** asked once, recorded with date and branch in the repo's gitignored `.claude/CLAUDE.md`, gone when the run ends, never covering push, PR, comment or merge. `/deep` has the wording.
 - **always end with the user's move.** the one thing only they can do (an env var, a migration to paste, a retest on a phone), stated plainly.
@@ -47,7 +47,7 @@ read `git remote -v` and the repo's gitignored `.claude/CLAUDE.md` if one exists
 |---|---|
 | "cook" | go, no more discussion. runs `/cook` |
 | "spin up", "swarm" | launch subagents, per the map below |
-| "ship it", "push it" | `/ship`, nothing more |
+| "ship it", "push it" | `/preship`, nothing more |
 | "all done?", "pushed?", "merged?" | `/status` |
 | "is this the best outcome", "fresh eyes" | `/review` |
 
@@ -62,7 +62,7 @@ pstack (`github.com/ericlitman/open-pstack`, MIT) is an optional engine; the mid
 | one-way door, a new boundary, a data shape | `architect` | two structurally different sketches by two agents, then pick |
 | two or more valid shapes for one artifact | `arena` | same, candidates in the scratchpad |
 | parallel coverage, a race, verify lanes | `swarm` | a rolling window of Agent calls under the cap |
-| contested design, hard work before `/ship` | `interrogate` | `/review` twice, two model families if available |
+| contested design, hard work before `/preship` | `interrogate` | `/review` twice, two model families if available |
 | fresh eyes on a plan or a diff | `/review` | `/review` |
 | one feature or bug in a known area | cook's fast loop (cook section 2), a pstack tool only by name | the same |
 | a hackathon, a prototype, a quick iteration | `/bbq` | `/bbq` |

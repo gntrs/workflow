@@ -2,6 +2,18 @@
 
 newest first. the installer prints the version it had and the one it wrote.
 
+## 2.0.1
+
+bug fixes. nothing new to learn: the lanes, the review and the block work as in 2.0.0, under a name that loads again.
+
+- **`/ship` is `/preship` now.** claude code added a built-in `/ship` command, and a skill with that name no longer loads. every lane ended at a block that could not load, so agents wrote it from memory and dropped its checks. "ship it" and "push it" still start it.
+- **the installer moves the old `ship` folder out.** untouched, it goes to `workflow-backups/` like any file the installer shipped. edited, or with a file you added, it stays where it is and is named, with the new name. `--force` moves it too. `--status` names it. a `.DS_Store` goes with it, so the folder is gone and the next run is quiet. what you added to your old copy belongs in `~/.claude/RULES.local.md` under `before /preship:`.
+- **preship runs the build the way the host does.** when the host runs tests inside its build, preship runs the host's own production build if its cli is linked, else the build command with `NODE_ENV=production` and every env name production sets or the diff reads, as dummies shaped like the real values. a bug that needs the real value can still pass, and the block says so.
+- **preship reads how a tier ran last time** before calling it skipped, and **never suggests typing `/ship`**: the built-in commits, pushes and opens a pr with no block.
+- **preship names the ci jobs.** when the user merges themselves, the block ends on `merge after <jobs> are green`. a test tier skipped locally is named there as the reason, not as a bullet.
+- **the shadow check.** `tools/shadow-check.mjs` says when a claude code built-in command hides one of your skills, the way `/ship` hid ours. `--with-shadow-check` (`-WithShadowCheck` on windows) runs it at every session start, and uninstall takes the hook out again.
+- the bench counts a block under either name.
+
 ## 2.0.0
 
 measured on the bench against 1.3.0, same tasks, 3 runs each side, turn about: a task takes **20% less time** at the median (only t5 beat the spread between runs, the rest overlap), and the hard hidden checks pass **90% of the time against 50%** (27 of 30 against 15 of 30). the hard checks ran on the saved work of the 1.4.0 race, scored before the double tap check changed to two clicks in one tick. what this release adds on top (the background review, the parked questions in `/ship`) is not benched yet.

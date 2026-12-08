@@ -32,7 +32,7 @@ recon (read only)              -> pstack `how`, 1 to 2 explorers
   -> integrate (ONE agent, the only one allowed on shared files)
   -> design polish (visual layer only, no logic, `design`)
   -> fresh reviewer predicts the "no", fixes in parallel
-  -> ship                      -> `/ship`. stops there.
+  -> ship                      -> `/preship`. stops there.
 ```
 
 ## shape 2: lead and builder pairs
@@ -43,7 +43,7 @@ per feature:
   builder -> implements in its own dir, never edits shared files
   lead    -> reviews the build on disk the moment it lands, pass or fail
   builder -> fixes must_fix items on fail
-then one integrator, then the fresh reviewer, then /ship
+then one integrator, then the fresh reviewer, then /preship
 ```
 
 pstack has no playbook for this shape since it retired `orchestrate` in 1.22.0: run it as above, worker plus verifier, with the verifier on a different model family from the worker where one is available, else a fresh agent on the same model. for one or two features it is the build lane with `/review` as the lead.
@@ -53,7 +53,7 @@ pstack has no playbook for this shape since it retired `orchestrate` in 1.22.0: 
 ```
 diagnose (one read only agent per symptom, MUST test reality)  -> partition by symptom
   -> fix (parallel, disjoint files, each fed its own diagnosis) -> one fixer per symptom
-  -> /ship
+  -> /preship
 ```
 
 "no output" from an app is often several independent bugs at once: an unreachable service, a missing caption, blocked autoplay. split the symptom, one agent each.

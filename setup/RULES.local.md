@@ -43,9 +43,9 @@ empty: options in chat. `whiteboard: yes` puts what would reach you anyway (tast
 
 ## extra steps
 
-things cook and /ship run on top of their own. empty: none.
+things cook and /preship run on top of their own. empty: none.
 
 - before a task:
-- before /ship:
+- before /preship:
 - never send (strings that must not leave the machine, one per line):
 - after a push:

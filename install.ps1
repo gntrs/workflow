@@ -6,6 +6,7 @@
 #   -WithBrain        also install /brain, /dream and create ~\vault from brain-template
 #   -WithPermissions  also make claude code ask before every push, merge, pr, release and deploy command
 #   -Gitignore        also add the per repo notes files to your global gitignore
+#   -WithShadowCheck  also add the session start hook that says when a built-in command hides one of your skills (needs node)
 #   an agent (no console) gets no prompts: pass every switch you want.
 #   -Force            replace files you edited too (your copy goes to ~\.claude\workflow-backups\)
 #   -DryRun           print what would happen, change nothing
@@ -17,7 +18,7 @@
 # it never deletes (old copies are moved to workflow-backups\), never touches git history, never pushes.
 [CmdletBinding()]
 param([switch]$Yes, [switch]$Force, [switch]$DryRun, [switch]$Status, [switch]$Uninstall,
-      [switch]$WithPstack, [switch]$WithBrain, [switch]$WithPermissions, [switch]$WithHooks, [switch]$Gitignore)
+      [switch]$WithPstack, [switch]$WithBrain, [switch]$WithPermissions, [switch]$WithHooks, [switch]$WithShadowCheck, [switch]$Gitignore)
 $ErrorActionPreference = 'Stop'
 
 $RepoUrl = if ($env:WORKFLOW_REPO) { $env:WORKFLOW_REPO } else { 'https://github.com/gntrs/workflow.git' }
@@ -57,7 +58,9 @@ $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $Backup = Join-Path (Join-Path $Claude 'workflow-backups') $Stamp
 $VersionFile = Join-Path $Src 'VERSION'
 $Version = if (Test-Path $VersionFile) { (Get-Content $VersionFile -TotalCount 1 -Encoding UTF8).Trim() } else { 'unknown' }
-$Ours = 'bbq','brain','cook','deep','design','dream','initiate','palette','playbook','review','ship','status','wrapped','write'
+$Ours = 'bbq','brain','cook','deep','design','dream','initiate','palette','playbook','review','preship','status','wrapped','write'
+# skills we renamed, old = new. claude code has a built-in /ship, so a skill named ship never loads
+$Renamed = [ordered]@{ 'ship' = 'preship' }
 $script:Did = @(); $script:Skipped = @(); $script:Moved = @()
 $script:NewMan = [ordered]@{}
 
@@ -120,6 +123,13 @@ function Pairs($src, $rel) {
   }
   return @(@{ Src = $src; Rel = $rel })
 }
+# every file under a folder, relative with forward slashes, built from item names so a short (8.3) and a long form of the same path never disagree
+function Rel-Files($dir, $prefix) {
+  foreach ($i in @(Get-ChildItem -LiteralPath $dir -Force)) {
+    if ($i.PSIsContainer) { Rel-Files $i.FullName "$prefix$($i.Name)/" }
+    elseif ($i.Name -ne '.DS_Store') { "$prefix$($i.Name)" }
+  }
+}
 # one skill folder or one file, all or nothing. a group with a file you edited is left alone and named, unless -Force or you say yes
 function Install-Group($label, $src, $rel) {
   if (Linked $rel) { $script:Skipped += "${label}: a link to your own copy, left alone"; return }
@@ -173,16 +183,17 @@ function Run-Node {
   try { $out = (& node @args 2>$null | Out-String).Trim() } finally { $ErrorActionPreference = $old }
   return $out
 }
-function Settings-Merge($label, $frag) {
+function Settings-Merge($label, $frag, $set) {
   $settings = Join-Path $Claude 'settings.json'
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $script:Skipped += "${label}: needs node to merge settings.json. add the block in $frag by hand"; return }
   $helper = Join-Path $Src 'setup/merge-settings.mjs'
-  $need = Run-Node $helper $settings $frag --check
+  $extra = @(); if ($set) { $extra = @('--set', $set) }
+  $need = Run-Node $helper $settings $frag --check @extra
   if ($LASTEXITCODE -ne 0) { $script:Skipped += "${label}: $need"; return }
   if ($need -eq 'same') { return }
   if (-not $DryRun) {
     if (Test-Path $settings) { New-Item -ItemType Directory -Force -Path $Backup | Out-Null; Copy-Item $settings (Join-Path $Backup 'settings.json') -Force }
-    Run-Node $helper $settings $frag | Out-Null
+    Run-Node $helper $settings $frag @extra | Out-Null
   }
   $script:Did += $label
 }
@@ -192,7 +203,7 @@ function Groups {
   Get-ChildItem (Join-Path $Src 'skills') -Directory | Sort-Object Name | ForEach-Object {
     if (Test-Path (Dest "skills/$($_.Name)")) { $all += Pairs $_.FullName "skills/$($_.Name)" }
   }
-  foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs') { $all += @{ Src = (Join-Path $Src "tools/$t"); Rel = "tools/$t" } }
+  foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs','shadow-check.mjs') { $all += @{ Src = (Join-Path $Src "tools/$t"); Rel = "tools/$t" } }
   if (Test-Path (Dest 'skills/pstack')) { foreach ($f in 'install.sh','README.md') { $all += @{ Src = (Join-Path $Src "pstack/$f"); Rel = "skills/pstack/$f" } } }
   return $all
 }
@@ -215,6 +226,9 @@ if ($Status) {
       }
     }
   }
+  foreach ($old in @($Renamed.Keys)) {
+    if (Test-Path -LiteralPath (Dest "skills/$old") -PathType Container) { Write-Host "renamed:   skills/$old is skills/$($Renamed[$old]) now. the installer moves the old folder out unless you edited it" }
+  }
   Write-Host "$behind files behind the source, $editedCount edited by you. run the installer to update the ones you did not edit."
   exit 0
 }
@@ -231,6 +245,17 @@ if ($Uninstall) {
     else { $kept += $d }
   }
   if (-not $DryRun) {
+    # the shadow check's tool is gone: take its session start hook out of settings.json too
+    $tool = (Dest 'tools/shadow-check.mjs') -replace '\\', '/'
+    $settings = Join-Path $Claude 'settings.json'
+    if (-not (Test-Path -LiteralPath $tool) -and (Test-Path $settings) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+      $helper = Join-Path $Src 'setup/merge-settings.mjs'; $frag = Join-Path $Src 'setup/shadow-hook.json'
+      if ((Run-Node $helper $settings $frag --remove --check --set "__TOOL__=$tool") -eq 'changed') {
+        New-Item -ItemType Directory -Force -Path $Backup | Out-Null
+        Copy-Item $settings (Join-Path $Backup 'settings.json') -Force
+        Run-Node $helper $settings $frag --remove --set "__TOOL__=$tool" | Out-Null
+      }
+    }
     foreach ($dir in 'skills','tools','hooks') {
       $full = Join-Path $Claude $dir
       if (-not (Test-Path $full)) { continue }
@@ -259,12 +284,13 @@ if ($Uninstall) {
 $Pstack = Opt $WithPstack 'install pstack, the plugin cook runs on (recommended)?'
 $Brain = Opt $WithBrain 'install the brain (a notes vault at ~\vault, /brain and /dream)?'
 $Perms = Opt $WithPermissions 'make claude code ask before every push, merge, pr, release and deploy command (recommended)?'
+$Shadow = Opt $WithShadowCheck 'add the session start hook that says when a claude code built-in command hides one of your skills (recommended)?'
 $Ignore = Opt $Gitignore 'add the per repo notes files (.claude/CLAUDE.md, log.md, tbd.md, plans/ ...) to your global gitignore?'
 
 if (-not $DryRun) { New-Item -ItemType Directory -Force -Path (Join-Path $Claude 'skills'), (Join-Path $Claude 'tools') | Out-Null }
 
 # 0. older versions left <name>.bak-<date> copies inside skills\, where they can load as a second skill. move them out
-foreach ($n in $Ours) {
+foreach ($n in @($Ours) + @($Renamed.Keys)) {
   Get-ChildItem (Join-Path $Claude 'skills') -Filter "$n.bak-*" -ErrorAction SilentlyContinue | ForEach-Object {
     Move-ToBackup "skills/$($_.Name)"; $script:Moved += "skills/$($_.Name) (an old backup)"
   }
@@ -303,8 +329,39 @@ Get-ChildItem (Join-Path $Src 'skills') -Directory | Sort-Object Name | ForEach-
   Install-Group "skills/$name" $_.FullName "skills/$name"
 }
 
+# 3b. a skill we renamed: the old folder is moved out when every file in it is one we shipped.
+# a file you edited or added keeps the whole folder where it is, named, unless -Force or you say yes
+foreach ($old in @($Renamed.Keys)) {
+  $new = $Renamed[$old]; $rel = "skills/$old"; $dir = Dest $rel
+  if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+  if (Linked $rel) { $script:Skipped += "${rel}: a link to your own copy, left alone. it is /$new now"; continue }
+  [string[]]$files = @(Rel-Files $dir '')
+  # byte order, like LC_ALL=C sort in install.sh, so both name the files the same way
+  [Array]::Sort($files, [StringComparer]::Ordinal)
+  $edited = @($files | Where-Object {
+    $h = Sha (Dest "$rel/$_")
+    -not (($script:Recorded.Contains("$rel/$_") -and $script:Recorded["$rel/$_"] -eq $h) -or $Known.ContainsKey($h))
+  })
+  if ($edited.Count) {
+    $names = $edited -join ' '
+    if (-not ($Force -or ((-not $Yes) -and (Ask "$rel has your edits ($names). it is /$new now. move it to workflow-backups\?")))) {
+      $script:Skipped += "${rel}: you edited $names. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load. your additions go in ~/.claude/RULES.local.md under ``before /preship:``, then -Force moves the old folder to workflow-backups\"
+      continue
+    }
+  }
+  foreach ($f in $files) { Move-ToBackup "$rel/$f" }
+  # what is left is finder litter and empty folders: it goes too, so the folder is gone and the next run is quiet
+  if (-not $DryRun) {
+    Get-ChildItem -LiteralPath $dir -Recurse -File -Force -Filter '.DS_Store' | Remove-Item -Force
+    @(Get-ChildItem -LiteralPath $dir -Recurse -Directory -Force) + @(Get-Item -LiteralPath $dir) | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+      if (-not (Get-ChildItem -LiteralPath $_.FullName -Force)) { Remove-Item -LiteralPath $_.FullName }
+    }
+  }
+  if ($files.Count) { $script:Moved += "$rel (renamed to skills/$new)" }
+}
+
 # 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check
-foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs') {
+foreach ($t in 'responsive-probe.js','probe-test.mjs','brand-check.mjs','ref-read.mjs','ref-check.mjs','record.mjs','limits.mjs','shadow-check.mjs') {
   Install-Group "tools/$t" (Join-Path $Src "tools/$t") "tools/$t"
 }
 
@@ -330,6 +387,17 @@ if ($Perms) { Settings-Merge 'settings.json: ask before push, merge, pr, release
 
 # 7. the node_modules hook is a bash script
 if ($WithHooks) { $script:Skipped += 'the node_modules hook: a bash script, not installed on windows. use wsl and install.sh for it' }
+
+# 7b. optional: the shadow check at session start. a hook that already calls shadow-check.mjs (yours, by hand) counts as there
+if ($Shadow) {
+  $settings = Join-Path $Claude 'settings.json'
+  $hasHook = $false
+  if ((Test-Path $settings) -and (Get-Command node -ErrorAction SilentlyContinue)) { Run-Node (Join-Path $Src 'setup/merge-settings.mjs') $settings --has-hook shadow-check.mjs | Out-Null; $hasHook = ($LASTEXITCODE -eq 0) }
+  if (-not $hasHook) {
+    $tool = (Dest 'tools/shadow-check.mjs') -replace '\\', '/'
+    Settings-Merge 'settings.json: the shadow check at session start' (Join-Path $Src 'setup/shadow-hook.json') "__TOOL__=$tool"
+  }
+}
 
 # 8. optional: pstack
 if ($Pstack -or (Test-Path (Dest 'skills/pstack'))) {

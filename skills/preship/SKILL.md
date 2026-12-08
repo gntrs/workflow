@@ -1,9 +1,11 @@
 ---
-name: ship
+name: preship
 description: Pre-flight before anything leaves the device, the public text, every file, real test output, hand tests, the chain a yes runs, then stop. Runs that chain only on the user's yes. Invoke before any push, pr, pr comment, merge, release, publish or deploy, or on "ship it", "push it".
 ---
 
-# ship
+# preship
+
+not called `ship`: claude code has a built-in `/ship` command, and a skill with that name never loads. never suggest typing `/ship`: the built-in commits, pushes and opens a pr with no block.
 
 nothing leaves this device without the user's yes, given now, on the device. this command prepares that decision, prints the chain a yes would run, stops, and only after a yes runs exactly that chain. it never opens a pr, merges or deploys unless that step is in the chain the user said yes to.
 
@@ -34,7 +36,8 @@ detect the scripts from `package.json` or the project's equivalent and run them:
 
 - paste the actual output. not "tests pass".
 - a script that does not exist: say which and that it does not exist. never skip one silently.
-- a suite that self skips without a local service: say how many skipped and why. a skip is not a pass.
+- a suite that self skips without a local service: say how many skipped and why. a skip is not a pass. before a tier counts as skipped, read the repo's `.claude/CLAUDE.md` and log for how it ran last time (a throwaway db, a container, a remote host) and run it that way. a skip needs a reason those notes do not answer. a tier still skipped becomes a gate in section 8, never a bullet.
+- the host runs tests inside its build (`buildCommand` in `vercel.json`, the build command in `netlify.toml` or the host's project settings, a ci deploy step, a `vercel-build` script in `package.json`): run that exact build command here, with dummy env, never real values. the names come from the host's env list for production (`vercel env ls production`: names only, never values, never `vercel pull`), else `.env.example`, plus every name the diff reads (`process.env.` in the diff: a var can be set on the host after this runs), plus what the host sets that no env list shows (`NODE_ENV=production`, `CI=1`, and on vercel `VERCEL=1`, `VERCEL_ENV=production`). each is a dummy shaped like the real value where the shape matters (a list, json, a hash entry), not just `x`. never pull production values or build against them unless the user names it. paste the output. a test that reads the env then sees close to what the build sees. a bug that needs the real value can still pass here: say so in section 5.
 
 ## 4. hand tests
 
@@ -53,6 +56,8 @@ every question parked under `## the user, now` during the work, each with the de
 target branch, what deploys from it, and the live url if a push to it is a deploy. say "a push to this branch is live" in those words when true.
 
 work goes out on its own `feat/`, `fix/` or `chore/` branch and reaches main through a pull request. name the branch, say whether ci runs on a plain branch push or only once the pr opens, and say what main needs before a deploy from it.
+
+name the ci jobs that will run on this push or pr (the job names in `.github/workflows/*.yml`, or the host's config), and once pushed, which are still running (`gh pr checks <n>`). checks not registered yet: the names from the config stand.
 
 ## 7. safety checks
 
@@ -77,6 +82,7 @@ on your yes:
 
 - commit and push are the default chain. a pr only if the user asked for one. a merge only if they named it, with the method the repo uses (its `.claude/CLAUDE.md`, else the host's settings).
 - one yes covers exactly this chain, once. a later yes covers nothing until a new block prints a new chain. no chain printed: one yes is one action.
+- the merge is not in the chain (the user merges themselves): the block ends with the line `merge after <jobs> are green`, naming the jobs from section 6. a tier skipped locally in section 3 is named on that line as the reason: `merge after e2e is green: skipped here, no local db`. a merge before then is a merge on a guess.
 - a deploy goes in a chain only when the user named it and the repo's `.claude/CLAUDE.md` says how. the one other case: a `/bbq` run may print a preview deploy, never production, as the last step, on a host cli that is already logged in.
 
 print the block and wait. run nothing, even if the user approved a similar thing earlier in the session. a yes for one thing is not a yes for the next one.
@@ -92,7 +98,8 @@ only after a yes to this block, in this session, on this device. a relayed yes i
    push the feature branch: `git push -u origin <branch>` the first time, `git push` after. never `--force` unless the user said those words for this push, and then `--force-with-lease`. a push rejected for the email address: stop, and offer the host's noreply address per `/initiate` step 5.
 5. paste the push output, `git log -1 --format='%h %an <%ae> %s'` and `git status -sb`, so the user sees what went and as whom.
 6. a pr only if the chain has it: `gh pr create --title <approved> --body-file <approved>`, base main. paste the url.
-7. a merge only if the chain has it: `gh pr checks <n> --watch`, then, every check green, `gh pr merge <n>` with the printed method. any red, a check that never finishes, a conflict or a required review: stop and report. never `--auto`, never `--admin`, never force. paste `gh pr view <n> --json state,mergedAt`.
-8. the log entry: date, branch, the short sha, pushed, the pr url if any, merged or not, what is open. the tbd updated. the brain if installed (`~/vault/projects/<repo>/<repo>-log.md`), else `.claude/log.md`.
+7. a pr exists for the branch, new or already open (`gh pr view --json number`), and no merge is in the chain: paste `gh pr checks <n>` and end on `merge after <jobs> are green`, naming the jobs still running. no checks registered yet: name the job names from the ci config (`.github/workflows/*.yml`), so the line is never empty.
+8. a merge only if the chain has it: `gh pr checks <n> --watch`, then, every check green, `gh pr merge <n>` with the printed method. any red, a check that never finishes, a conflict or a required review: stop and report. never `--auto`, never `--admin`, never force. paste `gh pr view <n> --json state,mergedAt`.
+9. the log entry: date, branch, the short sha, pushed, the pr url if any, merged or not, what is open. the tbd updated. the brain if installed (`~/vault/projects/<repo>/<repo>-log.md`), else `.claude/log.md`.
 
 after a deploy the user ran or approved, verify the served artifact (fetch the live page or bundle and grep for a string from this change), not the green checkmark. hosts rehash chunks, so comparing hashes proves nothing. a production deploy can get a public domain even when previews sit behind a login: after any prod deploy, list the deployment's domains (the host's cli or dashboard) and open each one logged out to see what is public. merge and deploy runbooks live in `playbook`.

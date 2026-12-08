@@ -43,6 +43,6 @@ text{font-family:f,sans-serif}.eye{transform-box:fill-box;transform-origin:cente
 
 <rect x="170" y="682" width="260" height="76" rx="12" fill="#111111" stroke="none"/>
 <text x="300" y="716" text-anchor="middle" font-size="26" font-weight="500" fill="#ffffff">serve</text>
-<text x="300" y="744" text-anchor="middle" font-size="21" fill="#ffffff">/ship, your yes</text>
+<text x="300" y="744" text-anchor="middle" font-size="21" fill="#ffffff">/preship, your yes</text>
 <text x="300" y="796" text-anchor="middle" font-size="21" fill="#6b6b70">each lane reviewed as it lands</text>
 </svg>

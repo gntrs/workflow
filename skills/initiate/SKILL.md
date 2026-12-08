@@ -37,7 +37,7 @@ short. only what an agent gets wrong without it. no filler, no restating the fil
 - install and run, with exact flags. if install needs something non obvious, that line is the most valuable in the file.
 - the real commands for test, typecheck, lint, build.
 - **verify, fast:** one command or a short list, under 5 minutes: the build, the main flow once, 3 sizes for ui. run before every preview.
-- **verify, full:** the whole suite, the full size sweep, every browser the project supports. run before `/ship`.
+- **verify, full:** the whole suite, the full size sweep, every browser the project supports. run before `/preship`.
 - working branch versus prod branch, and what deploys from where. if a push to a branch is a live deploy, say so in those words.
 - the branch rule: one branch per feature off main, `feat/`, `fix/` or `chore/` plus a topic, into main through a pull request. note what ci runs on.
 - where env and secrets come from, and which have no default.

@@ -21,7 +21,7 @@ check these yourself and say what you found, in one short block. do not ask abou
 - os and shell, total ram, free disk.
 - whether `git`, `gh`, `node`, `docker` (and whether a docker vm is running), `python3`, `bun` and the `claude` cli exist.
 - `git config --global user.name` and `user.email`. none set: add a question for the name and email their commits go out as.
-- what is already in `~/.claude/`: `CLAUDE.md`, `RULES.md`, `RULES.local.md`, `settings.json`, any skill folder with the same name as one of ours (`cook`, `bbq`, `deep`, `ship`, `status`, `review`, `initiate`, `design`, `palette`, `wrapped`, `write`, `playbook`, `brain`, `dream`), and whether pstack is already installed (`claude plugin list`).
+- what is already in `~/.claude/`: `CLAUDE.md`, `RULES.md`, `RULES.local.md`, `settings.json`, any skill folder with the same name as one of ours (`cook`, `bbq`, `deep`, `preship`, `status`, `review`, `initiate`, `design`, `palette`, `wrapped`, `write`, `playbook`, `brain`, `dream`), an old `ship` folder (ours before 2.0.1: the installer moves it out when it is untouched, and names it when it is not), and whether pstack is already installed (`claude plugin list`).
 - an earlier install: `bash ~/.claude/workflow/install.sh --status` says which version is there and which files they edited.
 
 then one message, numbered, each question with the default you will use if they say "you decide":
@@ -49,6 +49,10 @@ powershell -ExecutionPolicy Bypass -File $HOME\.claude\workflow\install.ps1 -Dry
 - `--gitignore` adds the per repo notes files (`.claude/CLAUDE.md`, `log.md`, `tbd.md`, `plans/` and the rest, never all of `.claude/`) to their global gitignore. it touches git config, so ask.
 - `--with-permissions` merges the ask list in `setup/permissions.json` into `~/.claude/settings.json`. everything already in that file stays, and the old file is copied to `~/.claude/workflow-backups/` first. the rules match how a command starts, so `git push` asks and `git -C <dir> push` or a push through `gh api` does not: it is a second lock, the first is still the rule in `RULES.md`.
 - `--with-hooks` (mac and linux, needs `jq`) adds a hook that installs missing `node_modules` before a command that needs them, the fix for a fresh clone answering "command not found". offer it to anyone who works in node repos, and say what it does: it runs the project's own install, postinstall scripts included, in any repo the agent runs a node command in.
+- `--with-shadow-check` (`-WithShadowCheck` on windows, needs `node`) adds a session start hook that runs `~/.claude/tools/shadow-check.mjs --hook` and says when a claude code built-in command hides one of their skills (a built-in `/ship` stopped a skill named `ship` from loading, with one line in a transcript as the only sign). offer it to everyone. it reads skill names and the newest transcripts and prints names, never transcript text. a hook they already wired that calls `shadow-check.mjs` counts, no second one is added. by hand, the same entry in `~/.claude/settings.json`, added to any `SessionStart` list already there:
+  ```json
+  { "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "node ~/.claude/tools/shadow-check.mjs --hook", "timeout": 10 } ] } ] } }
+  ```
 - a file they did not touch is updated. a file they edited is kept and named in the output. `--force` replaces it and moves their copy to `~/.claude/workflow-backups/`. ask before `--force`, and read what they changed first: it probably belongs in `RULES.local.md`.
 
 show them the `--dry-run` output, then run it without `--dry-run`. the installer is short and commented: read it if they want to know exactly what it does.
@@ -64,7 +68,7 @@ one file: `~/.claude/RULES.local.md`. the installer created it, never writes it 
 | git | what differs from the shipped strictness, per answer 4. empty keeps it |
 | voice | per answer 5 |
 | parallel agents | a lower ceiling, only if they asked. the disk floor (8 gb free before a worktree) stays. already under it: tell them worktrees stay off until they free space |
-| extra steps | anything they want run before a task, before `/ship` or after a push, and strings that must never leave the machine |
+| extra steps | anything they want run before a task, before `/preship` or after a push, and strings that must never leave the machine |
 | budget | per answer 8, only on a plan with usage limits: the floor they want left untouched, and whether cook asks or decides when the week runs low |
 | how you decide | `whiteboard: yes` per answer 9 |
 
@@ -101,7 +105,7 @@ say what you ran, not what you read.
 
 1. `ls ~/.claude/skills` lists every skill you installed.
 2. `grep -n '@RULES' ~/.claude/CLAUDE.md` shows both imports, `@RULES.md` then `@RULES.local.md`, and `bash ~/.claude/workflow/install.sh --status` says 0 behind.
-3. `ls ~/.claude/tools/responsive-probe.js ~/.claude/tools/probe-test.mjs ~/.claude/tools/brand-check.mjs ~/.claude/tools/ref-read.mjs ~/.claude/tools/ref-check.mjs ~/.claude/tools/record.mjs ~/.claude/tools/limits.mjs` lists all seven.
+3. `ls ~/.claude/tools/responsive-probe.js ~/.claude/tools/probe-test.mjs ~/.claude/tools/brand-check.mjs ~/.claude/tools/ref-read.mjs ~/.claude/tools/ref-check.mjs ~/.claude/tools/record.mjs ~/.claude/tools/limits.mjs ~/.claude/tools/shadow-check.mjs` lists all eight.
 4. pstack yes: `claude plugin list` shows pstack.
 5. brain yes: `ls ~/vault` shows `HOME.md`, `now.md`, `projects/`.
 6. permissions yes: `grep -n 'git push' ~/.claude/settings.json` shows the ask rule.
@@ -111,9 +115,9 @@ then hand them this, numbered:
 
 1. quit and reopen claude code. skills and rules load at session start.
 2. make a throwaway repo: `mkdir t && cd t && git init && printf 'teh readme\n' > README.md && git add -A && git commit -qm init`. type `/initiate`. expect: the notes paths in `.git/info/exclude`, a `.claude/CLAUDE.md`, `.claude/tbd.md`, and `git status --short` showing none of them. broken if: a notes file shows as untracked, `.gitignore` changed, or it commits.
-3. type `/cook fix a typo in the readme`. expect: one line naming the lane `quick`, a `fix/` branch, the fix in the main thread, no subagents, a numbered hand test, then the `/ship` block and a stop. broken if: it spawns agents, asks five questions, or commits.
+3. type `/cook fix a typo in the readme`. expect: one line naming the lane `quick`, a `fix/` branch, the fix in the main thread, no subagents, a numbered hand test, then the `/preship` block and a stop. broken if: it spawns agents, asks five questions, or commits.
 4. type `/status`. expect: five lines or fewer, the first answering "done or not".
-5. say yes to the `/ship` block. expect: it runs the numbered chain the block printed and nothing else, one commit under their git identity, no co-authored-by line (`git log -1 --format='%an <%ae>%n%b'`), a push only if a remote exists. broken if: it opens a pr or merges without that step in the chain, or touches main.
+5. say yes to the `/preship` block. expect: it runs the numbered chain the block printed and nothing else, one commit under their git identity, no co-authored-by line (`git log -1 --format='%an <%ae>%n%b'`), a push only if a remote exists. broken if: it opens a pr or merges without that step in the chain, or touches main.
 
 ## 5. finish
 

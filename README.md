@@ -68,7 +68,7 @@ add `--with-permissions` and claude code itself asks before every push, merge, p
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/loop-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/loop-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/loop-dark.svg">
-  <img alt="the recipe (your task) goes to /cook, the chef sitting on its box, which picks the microwave (quick), the stove (build) or the slow cook (/deep). every lane ends on the plate: a branch, a real run, a hand test, the size sweep and notes, then a taste test (/review) predicts your no, then serve (/ship) waits for your yes." src="assets/loop-light.svg">
+  <img alt="the recipe (your task) goes to /cook, the chef sitting on its box, which picks the microwave (quick), the stove (build) or the slow cook (/deep). every lane ends on the plate: a branch, a real run, a hand test, the size sweep and notes, then a taste test (/review) predicts your no, then serve (/preship) waits for your yes." src="assets/loop-light.svg">
 </picture>
 
 it starts small and moves up a lane if the work fights back.
@@ -99,9 +99,9 @@ for work that fights back, or runs while you sleep. research first, then a plan 
 
 fast, hot, a bit burnt. for a hackathon, a prototype, a quick try. no questions, no plan to approve: it picks a time box, builds the demo path end to end first, fakes the slow parts behind one seam, splits builders by surface, reviews itself, and hands back what works, what is faked and the shortcuts it took. one yes at the end commits it and, if a host is logged in, puts up a preview link. nothing leaves before that. [skills/bbq](skills/bbq/SKILL.md)
 
-### <img src="assets/poses/tray.png" width="96" align="absmiddle" alt="the chef carrying a tray"> serve (/ship)
+### <img src="assets/poses/tray.png" width="96" align="absmiddle" alt="the chef carrying a tray"> serve (/preship)
 
-prints the exact text that would go public, every file, the real test output and your hand tests. then it waits. nothing leaves without your yes, not even a commit. [skills/ship](skills/ship/SKILL.md)
+prints the exact text that would go public, every file, the real test output and your hand tests. then it waits. nothing leaves without your yes, not even a commit. [skills/preship](skills/preship/SKILL.md)
 
 ### <img src="assets/poses/taste.png" width="96" align="absmiddle" alt="the chef tasting from a spoon"> taste test (/review)
 

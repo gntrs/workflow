@@ -23,11 +23,11 @@ link: <where a preview would go, or "local only">
 ```
 
 - **time box.** `/bbq 2h <thing>` gives it. none given: pick one from the size of the ask (30 minutes, 2 hours, a day) and say it. an agent has no clock: run `date` now, write the start and the end of the box into `## cooking`, and run `date` at the end of every round. at the box, stop and report whatever stands.
-- **the goal line.** print cook's `/goal` line right under the block, `/goal <topic>: the demo path walks end to end, the smoke test is green, /ship block printed. stop there.`, and keep going. it is there for the user to paste if the session stops short, never something to wait for.
+- **the goal line.** print cook's `/goal` line right under the block, `/goal <topic>: the demo path walks end to end, the smoke test is green, /preship block printed. stop there.`, and keep going. it is there for the user to paste if the session stops short, never something to wait for.
 - **link.** a hackathon is judged from a link. a deploy cli that is already logged in (the repo's host, else whichever one answers): name it. none: `local only`. nothing is deployed before the user's yes.
 - **stack.** the repo's own if there is one. an empty folder: what `~/.claude/RULES.local.md` names, else the most boring thing that renders the idea, the fewest dependencies, one command to run.
 - **one question, only when a wrong guess throws away the whole run** (which of two products, which data). anything else: decide, write it under assuming, go.
-- a branch `feat/<topic>` off main. starting it needs no ask. a repo with real work in the tree or another session's claim on it: your own worktree, said in one line, never a question. no repo at all (an empty folder): build in the plain folder, `git init` becomes the first step of the `/ship` chain.
+- a branch `feat/<topic>` off main. starting it needs no ask. a repo with real work in the tree or another session's claim on it: your own worktree, said in one line, never a question. no repo at all (an empty folder): build in the plain folder, `git init` becomes the first step of the `/preship` chain.
 - no `.claude/CLAUDE.md`: do `/initiate` step 1 (the notes paths ignored) before the first note is written when there is a repo, and nothing more of it.
 - a `## cooking` entry in the tbd: the ask in the user's words, the box, the demo path. it is the only state that survives a compact, keep it current.
 
@@ -94,6 +94,6 @@ debt: <the shortcuts, worst first>
 not done: <what was cut and why>
 ```
 
-then a hand test of three to five steps: what to click, what to see, what means broken. then the `/ship` block and stop. its chain is `git init` when there was no repo, the commit, the push when a remote exists, and, when step 0 named a host, a preview deploy as the last step, never production. the user's one yes runs that chain and gives them the link. nothing runs before it.
+then a hand test of three to five steps: what to click, what to see, what means broken. then the `/preship` block and stop. its chain is `git init` when there was no repo, the commit, the push when a remote exists, and, when step 0 named a host, a preview deploy as the last step, never production. the user's one yes runs that chain and gives them the link. nothing runs before it.
 
 the debt list is written to the tbd under `## debt from bbq`, so `/cook` can pick it up. when the thing has to survive (real users, real money, real data), say so in one line and hand it to `/cook`: the fakes become the task list.

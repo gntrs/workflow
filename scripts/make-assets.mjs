@@ -97,7 +97,7 @@ ${ending.map((s, i) => `<text x="895" y="${142 + i * 64}" text-anchor="middle" f
 ${arrow(970, 250, 1018, 250)}
 ${box(1020, 190, 140, 60, 'taste test', '/review')}
 ${arrow(1090, 250, 1090, 308)}
-${box(1020, 310, 140, 60, 'serve', '/ship, your yes', true)}
+${box(1020, 310, 140, 60, 'serve', '/preship, your yes', true)}
 </svg>`;
 }
 
@@ -128,7 +128,7 @@ ${arrow(105, 358, 260, 398)}${arrow(300, 358, 300, 398)}${arrow(495, 358, 340, 3
 ${arrow(300, 534, 300, 566)}
 ${box(170, 570, 260, 76, 'taste test', ['/review'])}
 ${arrow(300, 646, 300, 678)}
-${box(170, 682, 260, 76, 'serve', ['/ship, your yes'], true)}
+${box(170, 682, 260, 76, 'serve', ['/preship, your yes'], true)}
 <text x="300" y="796" text-anchor="middle" font-size="21" fill="${c.t3}">each lane reviewed as it lands</text>
 </svg>`;
 }

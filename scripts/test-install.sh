@@ -6,7 +6,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALLER="${1:-sh}"
-OLD_COMMITS="${OLD_COMMITS:-76f27ac e942460 v1.3.0 v1.4.0}"
+OLD_COMMITS="${OLD_COMMITS:-76f27ac e942460 v1.3.0 v1.4.0 v2.0.0}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 pass=0 fail=0
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
@@ -30,7 +30,7 @@ inst() {
     local a=() f
     for f in "$@"; do case "$f" in
       --yes) a+=(-Yes) ;; --force) a+=(-Force) ;; --dry-run) a+=(-DryRun) ;; --status) a+=(-Status) ;; --uninstall) a+=(-Uninstall) ;;
-      --with-brain) a+=(-WithBrain) ;; --with-permissions) a+=(-WithPermissions) ;; --with-hooks) a+=(-WithHooks) ;; --with-pstack) a+=(-WithPstack) ;;
+      --with-brain) a+=(-WithBrain) ;; --with-permissions) a+=(-WithPermissions) ;; --with-hooks) a+=(-WithHooks) ;; --with-shadow-check) a+=(-WithShadowCheck) ;; --with-pstack) a+=(-WithPstack) ;;
       --no-*) ;; *) a+=("$f") ;; esac; done
     WORKFLOW_HOME="$(native "$h")" pwsh -NoProfile -ExecutionPolicy Bypass -File "$(native "$src/install.ps1")" "${a[@]}" 2>&1
   else HOME="$h" bash "$src/install.sh" "$@" 2>&1 </dev/null; fi
@@ -46,7 +46,7 @@ matches_source() { # every installed core file equals the source
     cmp -s "$src/$f" "$h/.claude/$f" || { echo "differs: $f"; return 1; }
   done
   cmp -s "$src/rules/RULES.md" "$h/.claude/RULES.md" || { echo "differs: RULES.md"; return 1; }
-  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs; do
+  for f in responsive-probe.js probe-test.mjs brand-check.mjs ref-read.mjs ref-check.mjs record.mjs limits.mjs shadow-check.mjs; do
     cmp -s "$src/tools/$f" "$h/.claude/tools/$f" || { echo "differs: tools/$f"; return 1; }
   done
 }
@@ -83,11 +83,20 @@ for c in $OLD_COMMITS; do
   no "the old install differs from the source (the test means something)" matches_source "$h"
   before="$(tree "$h")"; out="$(inst "$ROOT" "$h" --yes --dry-run)"
   ok "dry run changes nothing" test "$before" = "$(tree "$h")"
+  mkdir -p "$h/.claude/skills/ship/references"; echo finder > "$h/.claude/skills/ship/.DS_Store"; echo finder > "$h/.claude/skills/ship/references/.DS_Store"
   out="$(inst "$ROOT" "$h" --yes)"
   ok "every file now equals the source" matches_source "$h"
   no "nothing was skipped" grep -q '^skipped' <<< "$out"
   ok "no backup copies inside skills/" no_baks_in_skills "$h"
   ok "RULES.local.md created on upgrade" test -f "$h/.claude/RULES.local.md"
+  no "the old ship skill is gone (claude code has a built-in /ship)" test -e "$h/.claude/skills/ship"
+  ok "it went to workflow-backups" test -n "$(find "$h/.claude/workflow-backups" -path '*skills/ship/SKILL.md')"
+  ok "and is named as renamed" grep -q 'skills/ship (renamed to skills/preship)' <<< "$out"
+  out="$(inst "$ROOT" "$h" --yes)"
+  no "a .DS_Store does not keep the folder, the next run names no move" grep -q 'renamed to skills/preship' <<< "$out"
+  ok "and is quiet" grep -q "nothing, all up to date" <<< "$out"
+  out="$(inst "$ROOT" "$h" --status)"
+  no "--status names no old folder" grep -q '^renamed:' <<< "$out"
 
   echo "## upgrade from $c, with edits"
   h="$(newhome)"; old_install "$c" "$h"
@@ -96,13 +105,39 @@ for c in $OLD_COMMITS; do
   ok "the edited skill is kept" grep -qx 'my edit' "$h/.claude/skills/cook/SKILL.md"
   ok "the edited RULES.md is kept" grep -qx 'my rule' "$h/.claude/RULES.md"
   ok "both are named as skipped" test "$(grep -c '^skipped: \(skills.cook\|RULES.md\)' <<< "$out")" = 2
-  ok "an untouched skill still updated" cmp -s "$ROOT/skills/ship/SKILL.md" "$h/.claude/skills/ship/SKILL.md"
+  ok "an untouched skill still updated" cmp -s "$ROOT/skills/review/SKILL.md" "$h/.claude/skills/review/SKILL.md"
   out="$(inst "$ROOT" "$h" --yes --force)"
   ok "--force replaces them" matches_source "$h"
   ok "the edited skill went to workflow-backups" test -n "$(grep -rlx 'my edit' "$h/.claude/workflow-backups" 2>/dev/null)"
   ok "the edited RULES.md went to workflow-backups" test -n "$(grep -rlx 'my rule' "$h/.claude/workflow-backups" 2>/dev/null)"
   ok "no backup copies inside skills/" no_baks_in_skills "$h"
 done
+
+echo "## the ship to preship rename, with your edits"
+c="${OLD_COMMITS##* }"; h="$(newhome)"
+if old_install "$c" "$h"; then
+  echo "my edit" >> "$h/.claude/skills/ship/SKILL.md"; echo "mine" > "$h/.claude/skills/ship/my-notes.md"
+  before="$(tree "$h")"; out="$(inst "$ROOT" "$h" --yes --dry-run)"
+  ok "dry run changes nothing" test "$before" = "$(tree "$h")"
+  out="$(inst "$ROOT" "$h" --yes)"
+  ok "preship installs beside it" cmp -s "$ROOT/skills/preship/SKILL.md" "$h/.claude/skills/preship/SKILL.md"
+  ok "the edited ship skill is kept" grep -qx 'my edit' "$h/.claude/skills/ship/SKILL.md"
+  ok "a file you added to it is kept" grep -qx mine "$h/.claude/skills/ship/my-notes.md"
+  ok "it is named, with the new name" grep -q '^skipped: skills/ship: you edited SKILL.md my-notes.md.*/preship now' <<< "$out"
+  no "nothing went to workflow-backups" test -n "$(find "$h/.claude/workflow-backups" -path '*skills/ship*' 2>/dev/null)"
+  out="$(inst "$ROOT" "$h" --status)"
+  ok "--status names the old folder" grep -q '^renamed: *skills/ship is skills/preship now' <<< "$out"
+  out="$(inst "$ROOT" "$h" --yes --force)"
+  no "--force moves it out of skills/" test -e "$h/.claude/skills/ship"
+  ok "your edit is in workflow-backups" test -n "$(grep -rlx 'my edit' "$h/.claude/workflow-backups" 2>/dev/null)"
+  ok "your added file too" test -n "$(find "$h/.claude/workflow-backups" -path '*skills/ship/my-notes.md')"
+  out="$(inst "$ROOT" "$h" --yes)"
+  ok "a run after that is quiet" grep -q "nothing, all up to date" <<< "$out"
+else echo "skip  cannot build $c (shallow clone?)"; fail=$((fail+1)); fi
+h="$(newhome)"; mkdir -p "$h/.claude/skills/ship"; echo "my own ship" > "$h/.claude/skills/ship/SKILL.md"
+out="$(inst "$ROOT" "$h" --yes)"
+ok "a ship skill that was never ours is left alone" grep -qx 'my own ship' "$h/.claude/skills/ship/SKILL.md"
+ok "and named" grep -q '^skipped: skills/ship: you edited' <<< "$out"
 
 echo "## update from this version to a later one"
 h="$(newhome)"; out="$(inst "$ROOT" "$h" --yes)"
@@ -171,6 +206,39 @@ if command -v node >/dev/null 2>&1; then
   ok "and named as skipped" grep -q '^skipped: settings.json.*not valid json' <<< "$out"
   ok "the rest of the install still ran" test -f "$h/.claude/skills/cook/SKILL.md"
 
+  echo "## the shadow check hook"
+  h="$(newhome)"; out="$(inst "$ROOT" "$h" --yes)"
+  ok "the tool installs without the flag" cmp -s "$ROOT/tools/shadow-check.mjs" "$h/.claude/tools/shadow-check.mjs"
+  no "and no settings.json without the flag" test -e "$h/.claude/settings.json"
+  h="$(newhome)"; mkdir -p "$h/.claude"
+  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}' > "$h/.claude/settings.json"
+  out="$(inst "$ROOT" "$h" --yes --with-shadow-check)"
+  q() { node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(eval(process.argv[2])?0:1)' "$h/.claude/settings.json" "$1"; }
+  n_shadow='s.hooks.SessionStart.flatMap(e=>e.hooks).filter(x=>x.command.includes("shadow-check.mjs")).length'
+  ok "adds exactly one shadow check hook" q "$n_shadow===1"
+  ok "with --hook and a 10 second timeout" q 's.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command.endsWith("shadow-check.mjs\x22 --hook")&&x.timeout===10)'
+  ok "keeps your own session start hook" q 's.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command==="mine.sh")'
+  out="$(inst "$ROOT" "$h" --yes --with-shadow-check)"
+  ok "a second run adds no second one" q "$n_shadow===1"
+  h2="$(newhome)"; mkdir -p "$h2/.claude"
+  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node ~/.claude/tools/shadow-check.mjs --hook"}]}]}}' > "$h2/.claude/settings.json"
+  out="$(inst "$ROOT" "$h2" --yes --with-shadow-check)"
+  ok "one you wired by hand counts, no second" test "$(grep -c 'shadow-check' "$h2/.claude/settings.json")" = 1
+  h3="$(newhome)"; mkdir -p "$h3/.claude"
+  printf '{"permissions":{"allow":["Bash(node ~/.claude/tools/shadow-check.mjs:*)"]}}' > "$h3/.claude/settings.json"
+  out="$(inst "$ROOT" "$h3" --yes --with-shadow-check)"
+  ok "a permission rule naming it does not count as the hook" node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.hooks.SessionStart.flatMap(e=>e.hooks).filter(x=>x.command.includes("shadow-check.mjs")).length===1&&s.permissions.allow.length===1?0:1)' "$h3/.claude/settings.json"
+  out="$(inst "$ROOT" "$h" --uninstall)"
+  no "uninstall takes the tool" test -e "$h/.claude/tools/shadow-check.mjs"
+  ok "and its hook, yours stays" q '!s.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command.includes("shadow-check"))&&s.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command==="mine.sh")'
+  # a home whose last interactive session listed skills/ship as shadowed: the hook has to run and name it
+  sh_home="$(newhome)"; mkdir -p "$sh_home/skills/ship" "$sh_home/projects/p"
+  printf -- '---\nname: ship\ndescription: x\n---\nbody\n' > "$sh_home/skills/ship/SKILL.md"
+  printf '%s\n' '{"type":"attachment","entrypoint":"cli","version":"2.1.340","timestamp":"2026-12-01T09:00:00Z","attachment":{"type":"skill_listing","content":"- cook: c\n- ship-local (ship): built in","isInitial":true}}' > "$sh_home/projects/p/s.jsonl"
+  hook_json="$(node "$ROOT/tools/shadow-check.mjs" --hook --skills "$sh_home/skills" --projects "$sh_home/projects")"; rc=$?
+  ok "the hook command exits 0 on a shadowed listing" test "$rc" = 0
+  ok "and its hook json names ship" node -e 'const j=JSON.parse(process.argv[1]);process.exit(/ship/.test(j.systemMessage)&&j.hookSpecificOutput.hookEventName==="SessionStart"?0:1)' "$hook_json"
+
   if [ "$INSTALLER" = sh ] && command -v jq >/dev/null 2>&1; then
     echo "## the node_modules hook"
     h="$(newhome)"; out="$(inst "$ROOT" "$h" --yes --with-hooks)"
@@ -192,7 +260,7 @@ fi
 
 echo "## --status counts every kind of file"
 h="$(newhome)"; out="$(inst "$ROOT" "$h" --yes)"; src="$(copy_source)"
-echo "// later" >> "$src/tools/record.mjs"; echo "later" >> "$src/skills/ship/SKILL.md"
+echo "// later" >> "$src/tools/record.mjs"; echo "later" >> "$src/skills/preship/SKILL.md"
 out="$(inst "$src" "$h" --status)"
 ok "a newer tool and a newer skill are both behind" grep -q '^2 files behind' <<< "$out"
 echo "// mine" >> "$h/.claude/tools/record.mjs"; out="$(inst "$src" "$h" --status)"
@@ -205,7 +273,7 @@ if [ "$INSTALLER" = sh ]; then
   out="$(inst "$ROOT" "$h" --yes --force)"
   ok "is left alone, even with --force" test "$(cat "$mine/SKILL.md")" = "my own cook"
   ok "and named" grep -q '^skipped: skills/cook: a link' <<< "$out"
-  ok "the other skills still install" test -f "$h/.claude/skills/ship/SKILL.md"
+  ok "the other skills still install" test -f "$h/.claude/skills/preship/SKILL.md"
   cp "$ROOT/skills/cook/SKILL.md" "$mine/SKILL.md"; out="$(inst "$ROOT" "$h" --uninstall)"
   ok "uninstall does not empty the linked folder" cmp -s "$ROOT/skills/cook/SKILL.md" "$mine/SKILL.md"
 fi
@@ -213,7 +281,7 @@ fi
 echo "## uninstall"
 h="$(newhome)"; mkdir -p "$h/.claude"; printf 'my own line\n' > "$h/.claude/CLAUDE.md"
 out="$(inst "$ROOT" "$h" --yes)"
-echo "my edit" >> "$h/.claude/skills/ship/SKILL.md"; echo "my settings" >> "$h/.claude/RULES.local.md"
+echo "my edit" >> "$h/.claude/skills/preship/SKILL.md"; echo "my settings" >> "$h/.claude/RULES.local.md"
 before="$(tree "$h")"; out="$(inst "$ROOT" "$h" --uninstall --dry-run)"
 ok "uninstall dry run changes nothing" test "$before" = "$(tree "$h")"
 ok "and says would, not uninstalled" grep -q '^would move [0-9]* files' <<< "$out"
@@ -221,8 +289,8 @@ no "and does not claim it uninstalled" grep -q '^uninstalled' <<< "$out"
 out="$(inst "$ROOT" "$h" --uninstall)"
 no "an untouched skill is gone" test -e "$h/.claude/skills/cook"
 no "RULES.md is gone" test -e "$h/.claude/RULES.md"
-ok "the skill you edited stays" grep -qx 'my edit' "$h/.claude/skills/ship/SKILL.md"
-ok "and is named" grep -q 'kept, you edited it: skills.ship.SKILL.md' <<< "$out"
+ok "the skill you edited stays" grep -qx 'my edit' "$h/.claude/skills/preship/SKILL.md"
+ok "and is named" grep -q 'kept, you edited it: skills.preship.SKILL.md' <<< "$out"
 ok "RULES.local.md stays" grep -qx 'my settings' "$h/.claude/RULES.local.md"
 ok "the imports are gone, your line stays" test "$(grep -v '^$' "$h/.claude/CLAUDE.md" | tr -d '\r')" = "my own line"
 ok "everything it moved is in workflow-backups" test -n "$(find "$h/.claude/workflow-backups" -path '*skills/cook/SKILL.md')"
