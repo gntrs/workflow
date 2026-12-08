@@ -83,6 +83,7 @@ for c in $OLD_COMMITS; do
   no "the old install differs from the source (the test means something)" matches_source "$h"
   before="$(tree "$h")"; out="$(inst "$ROOT" "$h" --yes --dry-run)"
   ok "dry run changes nothing" test "$before" = "$(tree "$h")"
+  mkdir -p "$h/.claude/skills/ship/references"; echo finder > "$h/.claude/skills/ship/.DS_Store"; echo finder > "$h/.claude/skills/ship/references/.DS_Store"
   out="$(inst "$ROOT" "$h" --yes)"
   ok "every file now equals the source" matches_source "$h"
   no "nothing was skipped" grep -q '^skipped' <<< "$out"
@@ -91,6 +92,11 @@ for c in $OLD_COMMITS; do
   no "the old ship skill is gone (claude code has a built-in /ship)" test -e "$h/.claude/skills/ship"
   ok "it went to workflow-backups" test -n "$(find "$h/.claude/workflow-backups" -path '*skills/ship/SKILL.md')"
   ok "and is named as renamed" grep -q 'skills/ship (renamed to skills/preship)' <<< "$out"
+  out="$(inst "$ROOT" "$h" --yes)"
+  no "a .DS_Store does not keep the folder, the next run names no move" grep -q 'renamed to skills/preship' <<< "$out"
+  ok "and is quiet" grep -q "nothing, all up to date" <<< "$out"
+  out="$(inst "$ROOT" "$h" --status)"
+  no "--status names no old folder" grep -q '^renamed:' <<< "$out"
 
   echo "## upgrade from $c, with edits"
   h="$(newhome)"; old_install "$c" "$h"
@@ -210,7 +216,7 @@ if command -v node >/dev/null 2>&1; then
   q() { node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(eval(process.argv[2])?0:1)' "$h/.claude/settings.json" "$1"; }
   n_shadow='s.hooks.SessionStart.flatMap(e=>e.hooks).filter(x=>x.command.includes("shadow-check.mjs")).length'
   ok "adds exactly one shadow check hook" q "$n_shadow===1"
-  ok "with --hook and a 10 second timeout" q 's.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>/shadow-check\.mjs" --hook$/.test(x.command)&&x.timeout===10)'
+  ok "with --hook and a 10 second timeout" q 's.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command.endsWith("shadow-check.mjs\x22 --hook")&&x.timeout===10)'
   ok "keeps your own session start hook" q 's.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command==="mine.sh")'
   out="$(inst "$ROOT" "$h" --yes --with-shadow-check)"
   ok "a second run adds no second one" q "$n_shadow===1"
@@ -225,8 +231,13 @@ if command -v node >/dev/null 2>&1; then
   out="$(inst "$ROOT" "$h" --uninstall)"
   no "uninstall takes the tool" test -e "$h/.claude/tools/shadow-check.mjs"
   ok "and its hook, yours stays" q '!s.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command.includes("shadow-check"))&&s.hooks.SessionStart.flatMap(e=>e.hooks).some(x=>x.command==="mine.sh")'
-  hook_json="$(node "$ROOT/tools/shadow-check.mjs" --hook --skills "$WORK/none" --projects "$WORK/none")"; rc=$?
-  ok "the hook command exits 0 on a home with nothing in it" test "$rc" = 0
+  # a home whose last interactive session listed skills/ship as shadowed: the hook has to run and name it
+  sh_home="$(newhome)"; mkdir -p "$sh_home/skills/ship" "$sh_home/projects/p"
+  printf -- '---\nname: ship\ndescription: x\n---\nbody\n' > "$sh_home/skills/ship/SKILL.md"
+  printf '%s\n' '{"type":"attachment","entrypoint":"cli","version":"2.1.340","timestamp":"2026-12-01T09:00:00Z","attachment":{"type":"skill_listing","content":"- cook: c\n- ship-local (ship): built in","isInitial":true}}' > "$sh_home/projects/p/s.jsonl"
+  hook_json="$(node "$ROOT/tools/shadow-check.mjs" --hook --skills "$sh_home/skills" --projects "$sh_home/projects")"; rc=$?
+  ok "the hook command exits 0 on a shadowed listing" test "$rc" = 0
+  ok "and its hook json names ship" node -e 'const j=JSON.parse(process.argv[1]);process.exit(/ship/.test(j.systemMessage)&&j.hookSpecificOutput.hookEventName==="SessionStart"?0:1)' "$hook_json"
 
   if [ "$INSTALLER" = sh ] && command -v jq >/dev/null 2>&1; then
     echo "## the node_modules hook"

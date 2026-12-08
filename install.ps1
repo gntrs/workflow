@@ -123,6 +123,13 @@ function Pairs($src, $rel) {
   }
   return @(@{ Src = $src; Rel = $rel })
 }
+# every file under a folder, relative with forward slashes, built from item names so a short (8.3) and a long form of the same path never disagree
+function Rel-Files($dir, $prefix) {
+  foreach ($i in @(Get-ChildItem -LiteralPath $dir -Force)) {
+    if ($i.PSIsContainer) { Rel-Files $i.FullName "$prefix$($i.Name)/" }
+    elseif ($i.Name -ne '.DS_Store') { "$prefix$($i.Name)" }
+  }
+}
 # one skill folder or one file, all or nothing. a group with a file you edited is left alone and named, unless -Force or you say yes
 function Install-Group($label, $src, $rel) {
   if (Linked $rel) { $script:Skipped += "${label}: a link to your own copy, left alone"; return }
@@ -328,8 +335,7 @@ foreach ($old in @($Renamed.Keys)) {
   $new = $Renamed[$old]; $rel = "skills/$old"; $dir = Dest $rel
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
   if (Linked $rel) { $script:Skipped += "${rel}: a link to your own copy, left alone. it is /$new now"; continue }
-  $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\', '/')
-  [string[]]$files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { $_.Name -ne '.DS_Store' } | ForEach-Object { $_.FullName.Substring($base.Length + 1) -replace '\\', '/' })
+  [string[]]$files = @(Rel-Files $dir '')
   # byte order, like LC_ALL=C sort in install.sh, so both name the files the same way
   [Array]::Sort($files, [StringComparer]::Ordinal)
   $edited = @($files | Where-Object {
@@ -339,17 +345,19 @@ foreach ($old in @($Renamed.Keys)) {
   if ($edited.Count) {
     $names = $edited -join ' '
     if (-not ($Force -or ((-not $Yes) -and (Ask "$rel has your edits ($names). it is /$new now. move it to workflow-backups\?")))) {
-      $script:Skipped += "${rel}: you edited $names. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load: move your edits into skills/$new. -Force moves it to workflow-backups\"
+      $script:Skipped += "${rel}: you edited $names. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load. your additions go in ~/.claude/RULES.local.md under ``before /preship:``, then -Force moves the old folder to workflow-backups\"
       continue
     }
   }
   foreach ($f in $files) { Move-ToBackup "$rel/$f" }
+  # what is left is finder litter and empty folders: it goes too, so the folder is gone and the next run is quiet
   if (-not $DryRun) {
+    Get-ChildItem -LiteralPath $dir -Recurse -File -Force -Filter '.DS_Store' | Remove-Item -Force
     @(Get-ChildItem -LiteralPath $dir -Recurse -Directory -Force) + @(Get-Item -LiteralPath $dir) | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
       if (-not (Get-ChildItem -LiteralPath $_.FullName -Force)) { Remove-Item -LiteralPath $_.FullName }
     }
   }
-  $script:Moved += "$rel (renamed to skills/$new)"
+  if ($files.Count) { $script:Moved += "$rel (renamed to skills/$new)" }
 }
 
 # 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check

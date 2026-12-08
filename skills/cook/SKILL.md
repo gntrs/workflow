@@ -11,7 +11,7 @@ one door for every task. `~/.claude/RULES.md` wins over anything pstack says. th
 
 1. load `playbook`. front end work also loads `design`. anything a person reads loads `write`.
 2. `git remote -v` and the repo's gitignored `.claude/CLAUDE.md`. none: `/initiate` step 1 before any note, offer the rest in the recap, never before the work.
-3. extra steps in `~/.claude/RULES.local.md` or the repo's `.claude/CLAUDE.md`: run each at its point.
+3. extra steps in `~/.claude/RULES.local.md` or the repo's `.claude/CLAUDE.md`: run each at its point. a `before /ship:` line counts as `before /preship:`.
 4. read the repo tbd (the brain's `~/vault/projects/<repo>/<repo>-tbd.md`, else `.claude/tbd.md`). an open `## cooking` entry is the task.
 5. the cap, whenever a subagent or worktree is on the table ([commands](references/lanes.md#the-cap)). it counts every subagent in flight, is 4 at 16 gb ram and up, and only goes down: under 16 gb, 2. 8 gb or less, 1. a local docker vm running, one off. a ram watcher alert or free memory near zero, 0. other sessions already building count against it. under 8 gb free disk: no new worktree, list the stale ones and ask which go.
 6. budget, build and deep only, when `~/.claude/usage/limits.json` exists: `node ~/.claude/tools/limits.mjs --floor <n>` at the start, before a fan out, as each lane lands, on each wake. never per agent call. `<n>` comes from `## budget` in `RULES.local.md`; empty, leave `--floor` out. do the move it prints, whole: it carries the ask, its default and when not to ask. the user away: `playbook` `references/briefs.md`.

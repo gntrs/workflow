@@ -318,12 +318,13 @@ for pair in $RENAMED; do
     [ "$h" = "$(recorded "$rel/$f")" ] || known "$h" || edited="$edited $f"
   done <<< "$files"
   if [ -n "$edited" ] && ! { [ $FORCE -eq 1 ] || { [ $YES -eq 0 ] && ask "$rel has your edits (${edited# }). it is /$new now. move it to workflow-backups/?"; }; }; then
-    skipped+=("$rel: you edited${edited}. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load: move your edits into skills/$new. --force moves it to workflow-backups/")
+    skipped+=("$rel: you edited${edited}. kept yours. it is /$new now and claude code has a built-in /$old, so yours does not load. your additions go in ~/.claude/RULES.local.md under \`before /preship:\`, then --force moves the old folder to workflow-backups/")
     continue
   fi
   while IFS= read -r f; do [ -n "$f" ] && backup "$rel/$f"; done <<< "$files"
-  [ $DRY -eq 1 ] || find "$CLAUDE_DIR/$rel" -depth -type d -empty -exec rmdir {} \; 2>/dev/null || true
-  moved+=("$rel (renamed to skills/$new)")
+  # what is left is finder litter and empty folders: it goes too, so the folder is gone and the next run is quiet
+  [ $DRY -eq 1 ] || { find "$CLAUDE_DIR/$rel" -type f -name .DS_Store -delete; find "$CLAUDE_DIR/$rel" -depth -type d -empty -exec rmdir {} \; ; } 2>/dev/null || true
+  [ -n "$files" ] && moved+=("$rel (renamed to skills/$new)")
 done
 
 # 4. the size sweep probe, its runner, the brand check, the ref reader and its gate, the recorder, and the budget check

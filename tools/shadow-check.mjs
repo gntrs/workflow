@@ -16,7 +16,9 @@
 // two signs count: claude code's own "a custom /<name> isn't loaded, because claude code
 // has a built-in command of that name" (only the line claude code wrote, not a quote of it), and the skill list
 // where your skill shows up only as a built-in's alias, "- <builtin> (<name>):", with no "- <name>:" line of its own.
-// the highest claude code version among the transcripts decides, since one machine can run two at once.
+// only interactive sessions count ("entrypoint":"cli"): a headless `claude -p` session (sdk-cli) has no built-in
+// commands to hide a skill, so it lists the skill as loaded. the window of transcripts is filled with cli ones only.
+// the highest claude code version among them decides, since one machine can run two at once.
 // it prints skill names, session file names and dates, never transcript text.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,7 +48,7 @@ export function readSkills(dir) {
 }
 
 // the newest top level transcripts across every project, newest first. subagent transcripts are skipped
-export function newestTranscripts(dir, n) {
+export function newestTranscripts(dir, n = Infinity) {
   const files = []
   let projects = []
   try { projects = fs.readdirSync(dir) } catch { return files }
@@ -94,11 +96,18 @@ function messageName(d) {
   return null
 }
 
-// one transcript to its evidence, in file order: [{ name, says, version, date }]. lines that are not json are skipped
+// one transcript to its evidence, in file order: [{ name, says, version, date }]. lines that are not json are skipped.
+// null when the session is not interactive: the first entrypoint it names is not cli. no entrypoint at all reads as cli
+const ENTRYPOINT = /^\{.*?"entrypoint":"([^"]*)"/
 async function scan(file, names) {
   const ev = []
+  let entry = null
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
   for await (const line of rl) {
+    if (entry === null) {
+      const m = ENTRYPOINT.exec(line)
+      if (m) { entry = m[1]; if (entry !== 'cli') { rl.close(); return null } }
+    }
     const hasMsg = line.includes('built-in command of that name')
     const hasList = line.includes('"skill_listing"') || line.includes(LISTING_HEADER)
     if (!hasMsg && !hasList) continue
@@ -127,12 +136,16 @@ export function versionKey(v) {
 export async function check({ skills, projects, transcripts = 5 }) {
   const list = readSkills(skills)
   const names = new Set(list.map(s => s.name))
-  const files = names.size ? newestTranscripts(projects, transcripts) : []
+  const files = []
   const said = new Map() // name -> [{ says, version, date, session, order }]
   let order = 0
-  for (const { file, mtime } of files) {
+  for (const { file, mtime } of names.size ? newestTranscripts(projects) : []) {
+    if (files.length >= transcripts) break
+    const ev = await scan(file, names)
+    if (!ev) continue // a headless session does not count toward the window
+    files.push(file)
     const last = new Map()
-    for (const e of await scan(file, names)) last.set(e.name, e) // within one transcript, the last word wins
+    for (const e of ev) last.set(e.name, e) // within one transcript, the last word wins
     const session = path.basename(file), fallback = new Date(mtime).toISOString().slice(0, 10)
     for (const [n, e] of last) {
       if (!said.has(n)) said.set(n, [])
@@ -235,7 +248,7 @@ async function selfTest() {
   const qp = path.join(root, 'quoted')
   transcript(path.join(qp, 'p'), 'q.jsonl', [
     JSON.stringify({ type: 'assistant', version: '2.1.331', message: { role: 'assistant', content: [{ type: 'text', text: "A custom /cook isn't loaded, because Claude Code has a built-in command of that name." }] } }),
-    JSON.stringify({ type: 'user', version: '2.1.331', message: { role: 'user', content: "he pasted: A custom /cook isn't loaded, because Claude Code has a built-in command of that name." } }),
+    JSON.stringify({ type: 'user', version: '2.1.331', message: { role: 'user', content: "pasted: A custom /cook isn't loaded, because Claude Code has a built-in command of that name." } }),
   ])
   r = await check({ skills: sk, projects: qp })
   t('a quote of the message is not evidence', r.shadowed.length === 0)
@@ -253,6 +266,15 @@ async function selfTest() {
   transcript(path.join(mx, 'p'), 'b.jsonl', [listing(['- ship: mine'], '2.1.330', '2026-12-07T09:00:00Z')])
   r = await check({ skills: sk, projects: mx })
   t('the highest version decides, not the newest session', r.shadowed.length === 1 && r.shadowed[0].seen_version === '2.1.337')
+  // a headless session (sdk-cli) on a newer version lists the skill as loaded: it has no built-ins to hide it
+  const hl = path.join(root, 'headless')
+  const ep = (l, e) => JSON.stringify({ ...JSON.parse(l), entrypoint: e })
+  transcript(path.join(hl, 'p'), 'cli.jsonl', [ep(listing(['- ship-local (ship): b'], '2.1.337', '2026-12-06T09:00:00Z'), 'cli')])
+  transcript(path.join(hl, 'p'), 'sdk.jsonl', [JSON.stringify({ type: 'user', entrypoint: 'sdk-cli' }), ep(listing(['- ship: mine'], '2.1.339', '2026-12-07T09:00:00Z'), 'sdk-cli')])
+  r = await check({ skills: sk, projects: hl })
+  t('a newer headless listing does not clear an older interactive one', r.shadowed.length === 1 && r.shadowed[0].skill === 'ship' && r.shadowed[0].seen_version === '2.1.337' && r.transcripts === 1)
+  r = await check({ skills: sk, projects: hl, transcripts: 1 })
+  t('the window fills with interactive sessions only: --transcripts 1 skips the newer headless one', r.shadowed.length === 1 && r.shadowed[0].session === 'cli.jsonl')
   t('versions compare as numbers, not text', versionKey('2.1.40') < versionKey('2.1.331') && versionKey('2.10.0') > versionKey('2.9.99') && versionKey(null) < versionKey('0.0.1'))
 
   // renamed: the old message names a skill that no longer exists
